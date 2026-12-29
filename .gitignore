@@ -1,0 +1,27 @@
+# Build & compiled artifacts
+build/
+*.o
+*.so
+*.out
+
+# CFD run outputs & generated binary meshes
+runs/
+*.sav
+*.log
+*.cp
+*.x
+*.y
+*.dim
+*.dat
+*.vtk
+*.vtu
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+*.swp
