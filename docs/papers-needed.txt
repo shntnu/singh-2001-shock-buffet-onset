@@ -1,0 +1,78 @@
+# Requested Reference Papers — Singh (2001) Reproduction
+# Generated for Phase 0–3 literature verification.
+# Note: Only verified DOIs are listed in Section 1; NASA/DLR technical reports,
+# dissertations, and 1996 conference proceedings without DOIs are listed with
+# their official report IDs / URLs in Section 2.
+
+================================================================================
+SECTION 1: VERIFIED DOIs (one per line)
+================================================================================
+10.2514/6.1988-414
+10.2514/6.1986-208
+10.2514/3.10643
+10.2514/3.25239
+10.2514/6.1987-1107
+10.2514/3.9394
+10.2514/6.1993-777
+
+================================================================================
+SECTION 2: NON-DOI HIGH-PRIORITY REPORTS, PROCEEDINGS & THESIS
+================================================================================
+[HIGH PRIORITY — No DOI]
+1. Singh, J. P. (1996) [Ref. 12 in Singh 2001]
+   Title: A quantitative study of grid sensitivity on transonic Navier-Stokes solutions
+   Venue: Proc. 3rd Int. Symp. on Experimental and Computational Aerothermodynamics
+          of Internal Flows (ISAIF-3), Beijing, China, Sept. 1-6, 1996, pp. 1-6
+   Why:   Locks down exact 321x65 algebraic C-grid criteria (y1, clustering, R_far, TE).
+
+[HIGH PRIORITY — NASA Technical Report, No DOI]
+2. McDevitt, J. B. & Okuno, A. F. (1985) [Ref. 8 in Singh 2001]
+   Title: Static and dynamic pressure measurements on a NACA 0012 airfoil in the
+          Ames High Reynolds Number Facility
+   ID:    NASA TP-2485 (June 1985) — available via https://ntrs.nasa.gov/
+   Why:   Experimental Re=1e7 steady Cp, CL, shock locations, and Fig. 8 buffet zone.
+
+[HIGH PRIORITY — NASA Technical Report, No DOI]
+3. Bartels, R. E. (1998) [Ref. 2 in Singh 2001]
+   Title: Flow and turbulence modeling and computation of shock buffet onset for
+          conventional and supercritical airfoils
+   ID:    NASA/TP-1998-206908 (February 1998) — available via https://ntrs.nasa.gov/
+   Why:   Singh (2001) Fig. 8 overlays directly onto Bartels (1998) Fig. 23; steady baselines.
+
+[MEDIUM PRIORITY — DLR/DFVLR Technical Report, No DOI]
+4. Kroll, N. & Jain, R. K. (1987)
+   Title: Solution of two-dimensional Euler equations — experience with a finite volume code
+   ID:    DFVLR-FB 87-41 (DFVLR Forschungsbericht 87-41, 1987) — DLR eLib
+   Why:   Cited by Singh (1995, 1999) for far-field Riemann BC; confirms point-vortex BC usage.
+
+[MEDIUM PRIORITY — Ph.D. Dissertation, No DOI]
+5. Martinelli, L. (1987) [Ref. 9 in Singh 2001]
+   Title: Calculations of viscous flows with a multigrid method
+   ID:    Ph.D. Thesis, MAE 1754-T, Princeton University (Oct. 1987)
+          ProQuest ID: 8727382 (https://www.proquest.com/docview/303487785)
+   Note:  AIAA paper 10.2514/6.1988-414 above covers nearly the same material.
+
+[MEDIUM PRIORITY — Open-Access Direct PDF (pp. 905-914 truncated online)]
+6. Singh, J. P. (1995) [Ref. 11 in Singh 2001]
+   Title: Studies in multigrid acceleration of some equations of interest in fluid dynamics
+   Venue: Sadhana, Vol. 20, Part 6, pp. 887-914 (December 1995)
+   URL:   https://www.ias.ac.in/public/Volumes/sadh/020/06/0887-0914.pdf
+   Why:   Already read pp. 887-905; pp. 905-914 contain remaining airfoil test cases & WU tables.
+
+================================================================================
+SECTION 3: DETAILS FOR SECTION 1 DOIs
+================================================================================
+10.2514/6.1988-414   | Martinelli & Jameson (1988), Validation of a Multigrid Method for
+                     | the Reynolds Averaged Equations, AIAA-88-0414 [replaces/supplements Ref. 9]
+10.2514/6.1986-208   | Martinelli, Jameson & Grasso (1986), A Multigrid Method for the
+                     | Navier-Stokes Equations, AIAA-86-0208
+10.2514/3.10643      | Swanson & Radespiel (1991), Cell Centered and Cell Vertex Multigrid
+                     | Schemes for the Navier-Stokes Equations, AIAA J. 29(5), 697-703
+10.2514/3.25239      | Radespiel, Rossow & Swanson (1990), Efficient Cell-Vertex Multigrid
+                     | Scheme for the 3D Navier-Stokes Equations, AIAA J. 28(8), 1464-1472
+10.2514/6.1987-1107  | Swanson & Turkel (1987), Artificial Dissipation and Central Difference
+                     | Schemes for the Euler and Navier-Stokes Equations, AIAA-87-1107
+10.2514/3.9394       | Thomas & Salas (1986), Far-Field Boundary Conditions for Transonic
+                     | Lifting Solutions to the Euler Equations, AIAA J. 24(7), 1074-1080
+10.2514/6.1993-777   | Edwards (1993), Transonic Shock Oscillations Calculated with a New
+                     | Interactive Boundary Layer Coupling Method, AIAA-93-0777 [Fig. 8 ref]

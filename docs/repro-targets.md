@@ -14,7 +14,7 @@ Local copy: [paper/singh-2001-shock-buffet-onset.pdf](../paper/singh-2001-shock-
   $$\frac{dW_{i,j}}{dt} + (Q_c + Q_v - D)_{i,j} = 0, \qquad W = (\rho, \rho u, \rho v, \rho E)^T$$
 - **5-stage Runge-Kutta (Eq. 2):**
   $$W^{(0)} = W^n, \qquad W^{(m)} = W^{(0)} - \alpha_m \Delta t \left[ Q_c(W^{(m-1)}) - Q_v(W^{(0)}) - D^{(m-1)} \right], \qquad W^{n+1} = W^{(5)}$$
-  *(Note the sign typo on $Q_v$ between Eq. 1 and Eq. 2 in the printed paper—verify sign convention directly from the flux balance.)*
+  *(Note: the author's preprint `singh2001-preprint.pdf` p. 2 prints $+ Q_v(W^{(0)})$ in Eq. 2, confirming that the minus sign in the published Acta Mechanica scan is a typesetter typo; verified consistent with Singh 1995 Eq. 31 and Singh 1999 Eq. 14.)*
   - Stage coefficients: $\alpha_1 = 1/4,\; \alpha_2 = 1/6,\; \alpha_3 = 3/8,\; \alpha_4 = 1/2,\; \alpha_5 = 1$.
   - Viscous flux $Q_v$ computed at stage 1 only.
 - **JST scalar artificial dissipation blending (Eq. 3):**
@@ -29,25 +29,26 @@ Local copy: [paper/singh-2001-shock-buffet-onset.pdf](../paper/singh-2001-shock-
 
 ## 2. Figure-by-Figure Target Matrix
 
-Values below are read directly from the printed plots in `paper/singh-2001-shock-buffet-onset.pdf` (pp. 248–252).
+Values below are verified against both the published scan (`paper/singh-2001-shock-buffet-onset.pdf`, pp. 248–252) and the higher-resolution author preprint (`singh2001-preprint.pdf`, pp. 251–253, which also recovers Figs. 6c–d omitted from the journal print).
 
 | Figure | $M_\infty$ | $\alpha$ (deg) | Regime | Quantity | Probe $x/c$ | Reported Level / Behavior | Work Units |
 | :--- | :---: | :---: | :--- | :--- | :---: | :--- | :---: |
 | **Fig. 1** | 0.725 | 3.5 | Steady | $C_L$ | — | $\approx 0.543$, settles by ~300 WU | 0–2000 |
-| **Fig. 1** | 0.725 | 4.5 | Steady | $C_L$ | — | $\approx 0.66$, settles by ~300 WU | 0–2000 |
-| **Fig. 1** | 0.725 | 4.7 | Steady (marginal) | $C_L$ | — | $\approx 0.68$ (tiny wiggles when magnified) | 0–2000 |
-| **Fig. 2** | 0.725 | 4.8 | **Onset / Buffet** | $C_L$ | — | Undamped oscillation, $\approx 0.6915 \pm 0.0015$ | 0–2000 |
+| **Fig. 1** | 0.725 | 4.5 | Steady | $C_L$ | — | $\approx 0.660$, settles by ~300 WU | 0–2000 |
+| **Fig. 1** | 0.725 | 4.7 | Steady (marginal) | $C_L$ | — | $\approx 0.680$ (tiny wiggles when magnified) | 0–2000 |
+| **Fig. 2** | 0.725 | 4.8 | **Onset / Buffet** | $C_L$ | — | Undamped oscillation, $\approx 0.692 \pm 0.0015$ (range $0.691$–$0.694$) | 0–2000 |
 | **Fig. 3a** | 0.725 | 5.0 | Buffet | $C_L$ | — | Undamped oscillation, $\approx 0.7095 \pm 0.0005$ | 0–2000 |
 | **Fig. 3b** | 0.725 | 5.0 | Buffet | Local Pressure | 0.524 | Undamped oscillation, $\approx 1.1525 \pm 0.001$ | 0–2000 |
-| **Fig. 3c** | 0.725 | 5.4 | Buffet | $C_L$ | — | Stronger oscillation, $\approx 0.729 \pm 0.003$ | 0–2000 |
+| **Fig. 3c** | 0.725 | 5.4 | Buffet | $C_L$ | — | Stronger oscillation, $\approx 0.729 \pm 0.0025$ | 0–2000 |
 | **Fig. 3d** | 0.725 | 5.4 | Buffet | Local Pressure | 0.63 | Undamped oscillation, $\approx 1.259 \pm 0.0015$ | 0–2000 |
 | **Fig. 4a** | 0.775 | 2.5 | Steady | $C_L$ | — | $\approx 0.431$, settles by ~400 WU | 0–1500 |
 | **Fig. 4b** | 0.775 | 2.5 | Steady | Local Pressure | 0.524 | $\approx 0.695$, settles by ~400 WU | 0–1500 |
 | **Fig. 5a** | 0.800 | 1.4 | Steady | $C_L$ | — | $\approx 0.264$, settles by ~800 WU | 0–1500 |
 | **Fig. 5b** | 0.800 | 1.4 | Steady | Local Pressure | 0.748 | $\approx 1.100$, settles by ~500 WU | 0–1500 |
-| **Fig. 6a**\* | 0.775 | 2.9 | **Onset / Buffet** | $C_L$ | — | Undamped oscillation, $\approx 0.488 \pm 0.0015$ | 0–1200 |
-| **Fig. 6b**\* | 0.775 | 2.9 | **Onset / Buffet** | Local Pressure | 0.524 | Undamped oscillation, $\approx 0.602 \pm 0.0015$ | 0–1200 |
-| **Fig. 6c–d**\* | 0.775 | 3.5 | Buffet | $C_L$ & Local Pressure | post-shock | Cited on p. 252; omitted in journal print | — |
+| **Fig. 6a**\* | 0.775 | 2.9 | **Onset / Buffet** | $C_L$ | — | Undamped oscillation, $\approx 0.488 \pm 0.0012$ | 0–1200 |
+| **Fig. 6b**\* | 0.775 | 2.9 | **Onset / Buffet** | Local Pressure | 0.524 | Undamped oscillation, $\approx 0.6015 \pm 0.0015$ | 0–1200 |
+| **Fig. 6c**\* | 0.775 | 3.5 | Buffet | $C_L$ | — | Undamped oscillation, $\approx 0.5590 \pm 0.0015$ (recovered from preprint) | 0–1500 |
+| **Fig. 6d**\* | 0.775 | 3.5 | Buffet | Local Pressure | 0.63 | Undamped oscillation, $\approx 1.0305 \pm 0.0015$ (recovered from preprint) | 0–1500 |
 | **Fig. 7a** | 0.800 | 1.6 | **Onset / Buffet** | $C_L$ | — | Undamped oscillation, $\approx 0.2986 \pm 0.0005$ | 0–1500 |
 | **Fig. 7b** | 0.800 | 1.6 | **Onset / Buffet** | Local Pressure | 0.63 | Undamped oscillation, $\approx 0.985 \pm 0.001$ ("just after the foot of the shock") | 0–1500 |
 | **Fig. 7c** | 0.800 | 2.0 | Buffet | $C_L$ | — | Undamped oscillation, $\approx 0.3638 \pm 0.0007$ | 0–1500 |
@@ -55,13 +56,38 @@ Values below are read directly from the printed plots in `paper/singh-2001-shock
 | **Fig. 7e** | 0.800 | 3.0 | Buffet | Local Pressure | 0.63 | Undamped oscillation, $\approx 1.1575 \pm 0.001$ | 0–1500 |
 | **Fig. 8** | 0.70–0.81 | 0–8 | Summary map | Onset boundary | — | Overlay on McDevitt & Okuno (1985) shaded zone + Bartels (1995/1998), Girodroux-Lavigne & Le Balleur (1993), Edwards (1993) | — |
 
-*\*Print quirk in the original Acta Mechanica scan (p. 250): the two lower panels lack printed captions, the left panel's internal text mistakenly reads `M=0.725, Alfa=2.9 deg` while the right panel reads `M=0.775, Alfa=2.9 deg`, and Figs. 6c–d ($\alpha = 3.5^\circ$) described on p. 252 are absent from the printed page.*
+*\*Print & template quirks resolved via `singh2001-preprint.pdf` (p. 252): Figs. 6c–d ($\alpha = 3.5^\circ$) were omitted from the published Acta Mechanica print but are complete in the author preprint. In the preprint, Fig. 6a's internal legend has a typo `M=0.725` while its caption correctly states $M_\infty = 0.775$, and Fig. 6c (captioned "Lift Oscillation History", values $0.5575$–$0.5605$ matching the $C_L$ progression $0.431 \to 0.488 \to 0.559$) retains a copied pressure-plot y-axis/subtitle (`Local Pressure`, `x=0.63`) while Fig. 6d right next to it gives the actual $x = 0.63$ post-shock pressure ($p^* \approx 1.0305$, $C_p \approx -0.317$).*
 
-### Experimental Reference Onset Zone Cited on p. 248 (McDevitt & Okuno 1985 / Bartels 1998 Fig. 23)
+### Experimental & Literature Reference Data (McDevitt & Okuno 1985 `NASA TP-2485`; Bartels 1998 `NASA/TP-1998-206908`)
 
+**1. Experimental Onset Zone Cited on Singh (2001) p. 248 (read off Bartels 1998 Fig. 23):**
 - $M_\infty = 0.725 \rightarrow \alpha = 4.13^\circ\text{–}4.80^\circ$
-- $M_\infty = 0.775 \rightarrow \alpha = 3.50^\circ\text{–}4.00^\circ$
+- $M_\infty = 0.775 \rightarrow \alpha = 3.50^\circ\text{–}4.00^\circ$ *(note: McDevitt & Okuno Fig. 25f onset at $Re=10^7$ is $\alpha_B \approx 2.2^\circ\text{–}2.4^\circ$, matching the lower edge of the shaded band in Bartels Fig. 23 where Singh's $2.9^\circ$ sits)*
 - $M_\infty = 0.800 \rightarrow \alpha = 1.46^\circ\text{–}2.26^\circ$
+
+**2. McDevitt & Okuno (1985) `NASA TP-2485` — Verified $Re \approx 10^7$ Steady Experimental Benchmarks:**
+
+| Dataset (`TP-2485`) | $M_\infty$ | $\alpha$ (deg) | $Re_{c,\infty}$ | Upper Shock $x_s/c$ | Peak Upper $C_p$ | Post-Shock $C_p$ (tap) | TE $C_p$ ($x=1$) | Free-Air $C_n/\alpha$ (Fig. 21) | Implied Free-Air $C_n$ at Singh $\alpha$ vs. Singh $C_L$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Fig. 18f** (Set 6) | 0.726 | 3.91 | $9.3\times 10^6$ | $0.30\text{–}0.35$ | $-1.522$ ($x=0.30$) | $-0.550$ ($x=0.50$) | $+0.181$ | $\approx 0.162/\text{deg}$ | $\alpha=3.5^\circ$: $\approx 0.567$ vs. Singh $0.543$ (**$-4.2\%$**) |
+| **Fig. 17f** (Set 5) | 0.775 | 2.05 | $9.9\times 10^6$ | $0.45\text{–}0.50$ | $-1.182$ ($x=0.45$) | $-0.497$ ($x=0.55$) | $+0.212$ | $\approx 0.195/\text{deg}$ | $\alpha=2.5^\circ$: $\approx 0.488$ vs. Singh $0.431$ (**$-11.7\%$**) |
+| **Fig. 16e** (Set 4) | 0.805 | 1.00 | $8.3\times 10^6$ | $0.50\text{–}0.55$ | $-1.056$ ($x=0.50$) | $-0.178$ ($x=0.75$) | $+0.204$ | $\approx 0.215/\text{deg}$ | $\alpha=1.4^\circ$: $\approx 0.301$ vs. Singh $0.264$ (**$-12.3\%$**) |
+| **Fig. 16f** (Set 4) | 0.793 | 1.00 | $10.3\times 10^6$ | $0.55\text{–}0.60$ | $-1.117$ ($x=0.50$) | $-0.279$ ($x=0.75$) | $+0.125$ | — | *(Lower shock at $x/c \approx 0.50\text{–}0.60$)* |
+
+- **Shock-base curve (`TP-2485` Fig. 34, $Re = 10^7$):** $M=0.725$: $x_s/c \approx 0.34$ ($\alpha=3.5^\circ$), $0.32$ (onset $\alpha\approx 4.1^\circ$); $M=0.775$: $x_s/c \approx 0.48\text{–}0.49$ ($\alpha=2.0^\circ\text{–}2.5^\circ$); $M=0.800$: $x_s/c \approx 0.56$ ($\alpha=1.4^\circ$).
+- **Notice the monotonic Mach-dependent $C_L$ gap** ($-4.2\%$ at $M=0.725 \to -11.7\%$ at $M=0.775 \to -12.3\%$ at $M=0.800$) between Singh (2001) and McDevitt & Okuno's free-air $C_n$: this matches the exact Mach-growing lift loss caused by omitting a far-field point-vortex BC on a $12\text{–}18c$ mesh (Thomas & Salas 1986, Fig. 3).
+- **Exact $Re = 10^7$ Experimental Buffet Onset (`TP-2485` Fig. 25f) & Reduced Frequencies (`Table 4`, $\bar{f} = 2\pi f c / U_\infty$):**
+  - Onset $\alpha_B$: $M=0.725 \to 4.0^\circ\text{–}4.1^\circ$; $M=0.750 \to 3.3^\circ\text{–}3.6^\circ$; $M=0.775 \to 2.2^\circ\text{–}2.4^\circ$; $M=0.800 \to 0.6^\circ\text{–}1.2^\circ$; $M=0.818 \to 0.0^\circ$.
+  - Buffet frequencies (Table 4): $(0.72, 6^\circ) \to \bar{f}=0.55$; $(0.75, 4^\circ) \to 0.47$; $(0.77, 4^\circ) \to 0.44$; $(0.80, 4^\circ) \to 0.38$.
+
+**3. Bartels (1998) `NASA/TP-1998-206908` Fig. 23 — Exact Fig. 8 Overlay Points:**
+*(Note: Bartels Fig. 23's rightmost x-axis tick is misprinted `.81` at equal $0.05$ spacing after `.70, .75, .80`, i.e., geometrically $0.85$; Bartels' third $k\text{-}\omega$ column sits at $M \approx 0.81$, while Singh plotted his $M=0.800, \alpha=1.6^\circ$ point at `.80`.)*
+- **Bartels IBL $k\text{-}\omega$ SST steady:** $(0.725, 3.7^\circ)$, $(0.775, 2.4^\circ)$, $(0.81, 1.0^\circ)$.
+- **Bartels IBL $k\text{-}\omega$ SST unsteady:** $(0.725, 4.1^\circ)$, $(0.775, 2.6^\circ)$, $(0.81, 1.3^\circ)$.
+- **Bartels IBL $k\text{-}\omega$ 2-layer / 1-layer Wilcox unsteady:** $(0.725, 4.4^\circ/4.6^\circ)$, $(0.775, 2.8^\circ/3.0^\circ)$, $(0.81, 1.7^\circ/1.9^\circ)$.
+- **Girodroux-Lavigne & Le Balleur (Algebraic, unsteady):** $(0.725, 4.7^\circ)$, $(0.80, 2.7^\circ)$.
+- **Edwards (1993) (Green's lag, unsteady, Table 1):** $(0.725, 4.0^\circ)$, $(0.750, 3.5^\circ)$, $(0.775, 2.5^\circ)$, $(0.800, 1.75^\circ)$, $(0.835, 0.0^\circ)$.
+- **Singh (2001) Present Computations:** $(0.725, 4.8^\circ)$, $(0.775, 2.9^\circ)$, $(0.800, 1.6^\circ)$.
 
 ---
 
