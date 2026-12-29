@@ -1,0 +1,110 @@
+#pragma once
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+namespace singh {
+
+struct Config {
+    // I/O paths
+    std::string grid_file;
+    std::string out_dir = "runs/default";
+    std::string restart_file;      // optional binary .sav input
+    std::string save_restart;      // optional binary .sav output (default out_dir/restart.sav)
+    bool write_field = false;      // write binary field snapshot at end of run
+
+    // Special diagnostic modes
+    bool freestream_check = false; // run 1-step freestream preservation audit and exit
+
+    // Flow physics (Singh 2001 defaults)
+    double mach = 0.725;
+    double alpha_deg = 3.5;
+    double reynolds = 1.0e7;
+    double gamma = 1.4;
+    double prandtl = 0.72;
+    double prandtl_t = 0.90;
+    double t_inf = 288.15;         // K (Sutherland S* = 110.4 / t_inf = 0.383134)
+    bool viscous = true;
+    bool turbulent = true;
+    bool inviscid_linear_pw = false; // for inviscid slip wall: p_w = 1.5*p0 - 0.5*p1 if true, else p0
+
+    // Boundary conditions
+    bool farfield_vortex = false;  // Thomas & Salas (1986) point-vortex BC (default false = literal Singh)
+
+    // JST artificial dissipation + Martinelli scaling
+    double k2 = 0.5;
+    double k4 = 1.0 / 32.0;
+    double sigma = 0.5;            // Martinelli aspect-ratio exponent (0.5 Singh, 2/3 M&J)
+    std::string jst_wall = "B1";   // "B1" (default) or "B3"
+    std::string jst_4th = "face";  // "face" (Eq. 7) or "cell" (Swanson-Turkel Eq. 15)
+    std::string jst_sensor = "2pt";// "2pt" (default Singh) or "4pt" (Swanson-Radespiel)
+    std::string jst_energy = "rhoH"; // "rhoH" (default Jameson) or "rhoE"
+
+    // Time integration, local dt & variable-coefficient IRS
+    double cfl = 5.0;
+    double cfl_star = 2.5;         // effective 2D Martinelli-scaled RK5 unsmoothed limit (CFL/CFL*=2.0 -> eps~0.75)
+    double cv_visc = 4.0;          // viscous spectral radius multiplier in local dt
+    bool irs_enabled = true;
+    bool irs_coupled_wake = true;
+    double rk_beta = 0.56;         // JST stage-3 blending weight
+    double rk_gamma = 0.44;        // JST stage-5 blending weight
+
+    // Multigrid (FAS)
+    int mg_levels = 4;             // 1 = single-grid, 3 or 4 = FAS multigrid
+    std::string mg_cycle = "W";    // "W", "V", or "custom"
+    int mg_fine_pre = 1;           // pre-sweeps on fine level 0
+    int mg_coarse_pre = 1;         // pre-sweeps per leg on intermediate coarse levels
+    int mg_coarsest_sweeps = 2;    // sweeps on coarsest level (Radespiel et al. 1990)
+    int mg_post_sweeps = 0;        // post-sweeps on prolongation
+    std::vector<int> mg_custom_sweeps; // e.g. 4,16,32 for custom V-cycle schedule
+    std::string coarse_dissipation = "fixed_2nd"; // "fixed_2nd" (eps0) or "full_jst"
+    double coarse_eps0 = 0.20;     // Jameson/Martinelli coarse 2nd-diff damping (rho_MG ~ 0.70/cycle)
+    double mg_prolong_irs_eps = 0.2; // Swanson & Radespiel (1991) constant IRS on prolongation
+    bool fmg = true;               // Full Multigrid startup (auto-disabled if restart_file set)
+    int fmg_cycles = 15;           // MG cycles per FMG level during startup
+
+    // Baldwin-Lomax turbulence model
+    std::string bl_tau_mode = "tau_max";     // "tau_max" (Swanson-Radespiel) or "tau_wall"
+    std::string bl_fmax_mode = "degani_schiff"; // "degani_schiff" or "global"
+    std::string bl_transition = "fully_turbulent"; // "fully_turbulent", "bl_natural", "forced"
+    std::string bl_wake_y_mode = "min_vel";  // "min_vel" or "grid_cut"
+    double bl_x_tr = 0.0;                    // forced transition x/c
+    double bl_kappa = 0.4;
+    double bl_aplus = 26.0;
+    double bl_K = 0.0168;
+    double bl_ccp = 1.6;
+    double bl_ckleb = 0.3;
+    double bl_cwk = 0.25;                    // 0.25 original BL; 1.0 Swanson-Radespiel fix
+    double bl_cmutm = 14.0;
+    double bl_fds = 0.9;                     // Degani-Schiff peak drop ratio
+    double bl_y_cut = 0.20;                  // max normal search distance (chords)
+    double bl_wake_relax = 0.0;              // optional TE exponential wake relaxation length
+
+    // Stopping & logging controls
+    int max_cycles = 200;
+    double max_wu = 0.0;                     // if > 0, stop once exact WU >= max_wu
+    double res_tol = 1e-10;                  // stop if log10(res/res0) <= log10(res_tol)
+    int print_every = 10;
+    int history_every = 1;
+    std::vector<double> probes_x = {0.524, 0.630, 0.748};
+
+    // Optional alpha continuation list (degrees): if non-empty, runs sequentially restarting from previous
+    std::vector<double> alpha_sweep;
+
+    // Derived nondimensional freestream quantities (rho_inf=1, |U_inf|=1, T_inf=1)
+    double alpha_rad() const { return alpha_deg * (M_PI / 180.0); }
+    double u_inf() const { return std::cos(alpha_rad()); }
+    double v_inf() const { return std::sin(alpha_rad()); }
+    double p_inf() const { return 1.0 / (gamma * mach * mach); }
+    double a_inf() const { return 1.0 / mach; }
+    double rhoE_inf() const { return p_inf() / (gamma - 1.0) + 0.5; }
+    double H_inf() const { return rhoE_inf() + p_inf(); }
+    double suth_S() const { return 110.4 / t_inf; }
+};
+
+void load_config_file(const std::string& path, Config& cfg);
+void parse_cli_args(int argc, char** argv, Config& cfg);
+void print_config_summary(const Config& cfg);
+
+} // namespace singh

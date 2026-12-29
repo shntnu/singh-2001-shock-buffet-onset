@@ -1,0 +1,351 @@
+#include "multigrid.hpp"
+
+#include "boundary.hpp"
+#include "dissipation.hpp"
+#include "flux.hpp"
+#include "io.hpp"
+#include "smoother.hpp"
+#include "turbulence.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+
+namespace singh {
+
+namespace {
+
+// Cell-centered 2D bilinear interpolation from coarse field (ci, cj) to fine field (fi, fj).
+// Handles wall/outflow/farfield clamping and exact wake-cut wrapping on C-grids.
+void bilinear_prolongate_field(const Grid& cg, const Field4& src_c,
+                               const Grid&, Field4& dst_f) {
+    const int cni = cg.ni;
+    const int cnj = cg.nj;
+    const bool is_cgrid = (cg.type == GridType::CGrid);
+
+    auto fetch_coarse = [&](int k, int I, int J) -> double {
+        // Clamp I to [0, cni-1]
+        if (I < 0) I = 0;
+        if (I >= cni) I = cni - 1;
+        // Clamp J top
+        if (J >= cnj) J = cnj - 1;
+        // Bottom J < 0: wrap across C-grid wake cut if wake cell, else clamp to 0
+        if (J < 0) {
+            if (is_cgrid && cg.is_wake_cell(I)) {
+                return src_c(k, cg.wake_pair(I), 0);
+            }
+            J = 0;
+        }
+        return src_c(k, I, J);
+    };
+
+    #pragma omp parallel for schedule(static)
+    for (int J = 0; J < cnj; ++J) {
+        for (int I = 0; I < cni; ++I) {
+            for (int q = 0; q < 2; ++q) {
+                const int sj = (q == 0) ? -1 : +1;
+                const int fj = 2 * J + q;
+                for (int p = 0; p < 2; ++p) {
+                    const int si = (p == 0) ? -1 : +1;
+                    const int fi = 2 * I + p;
+
+                    const int I_nb = I + si;
+                    const int J_nb = J + sj;
+
+                    // Corner cell (I+si, J+sj): if J_nb < 0 on wake, wrap only if I_nb is also wake
+                    auto fetch_corner = [&](int k) -> double {
+                        int Ic = std::clamp(I_nb, 0, cni - 1);
+                        int Jc = J_nb;
+                        if (Jc >= cnj) Jc = cnj - 1;
+                        if (Jc < 0) {
+                            if (is_cgrid && cg.is_wake_cell(I) && cg.is_wake_cell(Ic)) {
+                                return src_c(k, cg.wake_pair(Ic), 0);
+                            }
+                            Jc = 0;
+                        }
+                        return src_c(k, Ic, Jc);
+                    };
+
+                    for (int k = 0; k < 4; ++k) {
+                        const double v00 = src_c(k, I, J);
+                        const double v10 = fetch_coarse(k, I_nb, J);
+                        const double v01 = fetch_coarse(k, I, J_nb);
+                        const double v11 = fetch_corner(k);
+                        dst_f(k, fi, fj) = (9.0 * v00 + 3.0 * v10 + 3.0 * v01 + v11) * 0.0625;
+                    }
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+MultigridSolver::MultigridSolver(const Grid& fine_grid, const Config& cfg_)
+    : cfg(cfg_) {
+    n_levels = std::max(1, cfg.mg_levels);
+    grids = build_grid_hierarchy(fine_grid, n_levels);
+    levels.resize(static_cast<size_t>(n_levels));
+    for (int l = 0; l < n_levels; ++l) {
+        levels[l].allocate(grids[l].ni, grids[l].nj);
+    }
+}
+
+void MultigridSolver::init_all_freestream() {
+    for (int l = 0; l < n_levels; ++l) {
+        init_freestream(grids[l], cfg, levels[l]);
+        levels[l].P_mg.fill(0.0);
+    }
+}
+
+double MultigridSolver::run_fmg_startup() {
+    if (!cfg.fmg || n_levels <= 1) return 0.0;
+
+    double fmg_wu = 0.0;
+    // Start at coarsest level n_levels - 1, march up to level 1, then prolongate to level 0
+    init_freestream(grids[n_levels - 1], cfg, levels[n_levels - 1]);
+    levels[n_levels - 1].P_mg.fill(0.0);
+
+    for (int active = n_levels - 1; active >= 1; --active) {
+        double wu_before = total_wu;
+        for (int cyc = 0; cyc < cfg.fmg_cycles; ++cyc) {
+            double cl_v = 0.0;
+            if (cfg.farfield_vortex) {
+                auto f = compute_forces(grids[active], cfg, levels[active]);
+                cl_v = f.CL;
+            }
+            cycle(active, cl_v, true);
+        }
+        fmg_wu += (total_wu - wu_before);
+
+        // Prolongate converged state from active -> active - 1
+        double cl_v = 0.0;
+        if (cfg.farfield_vortex) {
+            auto f = compute_forces(grids[active], cfg, levels[active]);
+            cl_v = f.CL;
+        }
+        prolongate_state_fmg(active, active - 1, cl_v);
+    }
+
+    // Reset main fine-grid counters so fine-grid history starts cleanly at cycle=0, wu=0
+    total_wu = 0.0;
+    total_wu_stage = 0.0;
+    total_cycles = 0;
+    return fmg_wu;
+}
+
+std::array<double, 4> MultigridSolver::cycle(int finest_active, double cl_vortex, bool track_wu) {
+    // Update Baldwin-Lomax eddy viscosity once on the finest active level at the start of the cycle
+    update_thermodynamics_interior(grids[finest_active], cfg, levels[finest_active]);
+    apply_boundary_conditions(grids[finest_active], cfg, levels[finest_active], cl_vortex);
+    if (cfg.viscous && cfg.turbulent) {
+        // Ensure pressure switch nu_xi is fresh for Degani-Schiff shock-foot guard
+        compute_pressure_switches(grids[finest_active], cfg, levels[finest_active]);
+        compute_baldwin_lomax(grids[finest_active], cfg, levels[finest_active]);
+    }
+
+    levels[finest_active].P_mg.fill(0.0);
+    std::array<double, 4> res_l2 = {0.0, 0.0, 0.0, 0.0};
+    recursive_cycle(finest_active, finest_active, cl_vortex, track_wu, &res_l2);
+    if (track_wu && finest_active == 0) {
+        ++total_cycles;
+    }
+    return res_l2;
+}
+
+void MultigridSolver::recursive_cycle(int l, int finest_active, double cl_vortex,
+                                      bool track_wu, std::array<double, 4>* out_res) {
+    const double level_weight = std::pow(0.25, static_cast<double>(l));
+    const bool is_coarse = (l > finest_active);
+    const bool is_w = (cfg.mg_cycle == "W" || cfg.mg_cycle == "w");
+    const bool is_custom = (cfg.mg_cycle == "custom" && !cfg.mg_custom_sweeps.empty());
+
+    auto get_pre_sweeps = [&](int lvl) -> int {
+        if (is_custom) {
+            int idx = lvl - finest_active;
+            if (idx >= 0 && idx < static_cast<int>(cfg.mg_custom_sweeps.size())) {
+                return cfg.mg_custom_sweeps[idx];
+            }
+        }
+        if (lvl == finest_active) return cfg.mg_fine_pre;
+        if (lvl == n_levels - 1) return cfg.mg_coarsest_sweeps;
+        return cfg.mg_coarse_pre;
+    };
+
+    auto do_sweeps = [&](int n_sw, bool record_first_res) {
+        for (int s = 0; s < n_sw; ++s) {
+            std::array<double, 4>* ptr = (record_first_res && s == 0) ? out_res : nullptr;
+            rk5_step(grids[l], cfg, levels[l], cl_vortex, is_coarse, ptr);
+            if (track_wu) {
+                total_wu += level_weight;
+                total_wu_stage += 5.0 * level_weight;
+            }
+        }
+    };
+
+    // Coarsest level base case
+    if (l == n_levels - 1) {
+        do_sweeps(get_pre_sweeps(l), l == finest_active);
+        return;
+    }
+
+    // Leg 1: pre-smooth, restrict, recurse, prolongate
+    do_sweeps(get_pre_sweeps(l), l == finest_active);
+    restrict_level(l, l + 1, finest_active, cl_vortex);
+    recursive_cycle(l + 1, finest_active, cl_vortex, track_wu, nullptr);
+    prolongate_correction(l + 1, l, cl_vortex);
+
+    // Leg 2 of Jameson-Martinelli W-cycle on intermediate coarse levels (finest_active < l < n_levels-1)
+    if (is_w && l > finest_active) {
+        do_sweeps(get_pre_sweeps(l), false);
+        restrict_level(l, l + 1, finest_active, cl_vortex);
+        recursive_cycle(l + 1, finest_active, cl_vortex, track_wu, nullptr);
+        prolongate_correction(l + 1, l, cl_vortex);
+    }
+
+    // Optional post-smoothing
+    if (cfg.mg_post_sweeps > 0) {
+        do_sweeps(cfg.mg_post_sweeps, false);
+    }
+}
+
+void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active, double cl_vortex) {
+    const Grid& fg = grids[fine_l];
+    LevelState& fst = levels[fine_l];
+    const Grid& cg = grids[coarse_l];
+    LevelState& cst = levels[coarse_l];
+
+    const bool fine_is_coarse = (fine_l > finest_active);
+    const bool fine_use_2nd = (fine_is_coarse && cfg.coarse_dissipation == "fixed_2nd");
+    const bool coarse_use_2nd = (cfg.coarse_dissipation == "fixed_2nd");
+
+    // 1. Evaluate exact fine-grid total residual R_tot = Qc + Qv - D (+ P_mg if fine_is_coarse)
+    update_thermodynamics_interior(fg, cfg, fst);
+    apply_boundary_conditions(fg, cfg, fst, cl_vortex);
+    compute_convective_flux(fg, cfg, fst);
+    compute_viscous_flux(fg, cfg, fst);
+    compute_spectral_radii(fg, cfg, fst);
+    compute_dissipation(fg, cfg, fst, fst.D, fine_use_2nd);
+
+    #pragma omp parallel for schedule(static)
+    for (int j = 0; j < fg.nj; ++j) {
+        for (int i = 0; i < fg.ni; ++i) {
+            for (int k = 0; k < 4; ++k) {
+                double r = fst.Qc(k, i, j) + fst.Qv(k, i, j) - fst.D(k, i, j);
+                if (fine_is_coarse) r += fst.P_mg(k, i, j);
+                fst.R_tot(k, i, j) = r;
+            }
+        }
+    }
+
+    // 2. Volume-weighted state restriction, flux-integral residual summation, simple 4-cell mu_t avg
+    #pragma omp parallel for schedule(static)
+    for (int J = 0; J < cg.nj; ++J) {
+        for (int I = 0; I < cg.ni; ++I) {
+            const int fi0 = 2 * I, fj0 = 2 * J;
+            const double v00 = fg.vol(fi0,     fj0);
+            const double v10 = fg.vol(fi0 + 1, fj0);
+            const double v01 = fg.vol(fi0,     fj0 + 1);
+            const double v11 = fg.vol(fi0 + 1, fj0 + 1);
+            const double inv_vc = 1.0 / (v00 + v10 + v01 + v11);
+
+            for (int k = 0; k < 4; ++k) {
+                const double w_avg = (v00 * fst.W(k, fi0, fj0) + v10 * fst.W(k, fi0 + 1, fj0)
+                                    + v01 * fst.W(k, fi0, fj0 + 1) + v11 * fst.W(k, fi0 + 1, fj0 + 1)) * inv_vc;
+                cst.W(k, I, J) = w_avg;
+                cst.W_saved(k, I, J) = w_avg;
+
+                cst.R_tot(k, I, J) = fst.R_tot(k, fi0, fj0) + fst.R_tot(k, fi0 + 1, fj0)
+                                   + fst.R_tot(k, fi0, fj0 + 1) + fst.R_tot(k, fi0 + 1, fj0 + 1);
+            }
+
+            cst.mu_t(I, J) = 0.25 * (fst.mu_t(fi0, fj0) + fst.mu_t(fi0 + 1, fj0)
+                                   + fst.mu_t(fi0, fj0 + 1) + fst.mu_t(fi0 + 1, fj0 + 1));
+        }
+    }
+
+    // 3. Evaluate coarse residual R_{2h}(W_{2h}^{(0)}) and form FAS forcing P_{2h} = R_restr - R_{2h}(W_{2h}^{(0)})
+    update_thermodynamics_interior(cg, cfg, cst);
+    apply_boundary_conditions(cg, cfg, cst, cl_vortex);
+    compute_convective_flux(cg, cfg, cst);
+    compute_viscous_flux(cg, cfg, cst);
+    compute_spectral_radii(cg, cfg, cst);
+    compute_dissipation(cg, cfg, cst, cst.D, coarse_use_2nd);
+
+    #pragma omp parallel for schedule(static)
+    for (int J = 0; J < cg.nj; ++J) {
+        for (int I = 0; I < cg.ni; ++I) {
+            for (int k = 0; k < 4; ++k) {
+                const double r_coarse0 = cst.Qc(k, I, J) + cst.Qv(k, I, J) - cst.D(k, I, J);
+                cst.P_mg(k, I, J) = cst.R_tot(k, I, J) - r_coarse0;
+            }
+        }
+    }
+}
+
+void MultigridSolver::prolongate_correction(int coarse_l, int fine_l, double cl_vortex) {
+    const Grid& cg = grids[coarse_l];
+    LevelState& cst = levels[coarse_l];
+    const Grid& fg = grids[fine_l];
+    LevelState& fst = levels[fine_l];
+    const double gm1 = cfg.gamma - 1.0;
+
+    // 1. Coarse correction dW_{2h} = W_{2h}^{new} - W_{2h}^{(0)}
+    #pragma omp parallel for schedule(static)
+    for (int J = 0; J < cg.nj; ++J) {
+        for (int I = 0; I < cg.ni; ++I) {
+            for (int k = 0; k < 4; ++k) {
+                cst.dW(k, I, J) = cst.W(k, I, J) - cst.W_saved(k, I, J);
+            }
+        }
+    }
+
+    // 2. Bilinear prolongation to fine grid
+    bilinear_prolongate_field(cg, cst.dW, fg, fst.dW);
+
+    // 3. Smooth prolongated correction with constant-coeff IRS (eps = 0.2, Swanson & Radespiel 1991)
+    if (cfg.mg_prolong_irs_eps > 0.0) {
+        apply_irs(fg, cfg, fst, fst.dW, cfg.mg_prolong_irs_eps);
+    }
+
+    // 4. Add smoothed correction to fine state with positivity guard
+    #pragma omp parallel for schedule(static)
+    for (int j = 0; j < fg.nj; ++j) {
+        for (int i = 0; i < fg.ni; ++i) {
+            double relax = 1.0;
+            for (int it = 0; it < 8; ++it) {
+                double r_new  = fst.W(0, i, j) + relax * fst.dW(0, i, j);
+                double ru_new = fst.W(1, i, j) + relax * fst.dW(1, i, j);
+                double rv_new = fst.W(2, i, j) + relax * fst.dW(2, i, j);
+                double rE_new = fst.W(3, i, j) + relax * fst.dW(3, i, j);
+                double p_new = (r_new > 1e-6)
+                             ? gm1 * (rE_new - 0.5 * (ru_new * ru_new + rv_new * rv_new) / r_new)
+                             : -1.0;
+                if (std::isfinite(p_new) && r_new > 1e-6 && p_new > 1e-6) {
+                    fst.W(0, i, j) = r_new;
+                    fst.W(1, i, j) = ru_new;
+                    fst.W(2, i, j) = rv_new;
+                    fst.W(3, i, j) = rE_new;
+                    break;
+                }
+                relax *= 0.5;
+            }
+        }
+    }
+
+    update_thermodynamics_interior(fg, cfg, fst);
+    apply_boundary_conditions(fg, cfg, fst, cl_vortex);
+}
+
+void MultigridSolver::prolongate_state_fmg(int coarse_l, int fine_l, double cl_vortex) {
+    const Grid& cg = grids[coarse_l];
+    LevelState& cst = levels[coarse_l];
+    const Grid& fg = grids[fine_l];
+    LevelState& fst = levels[fine_l];
+
+    bilinear_prolongate_field(cg, cst.W, fg, fst.W);
+    update_thermodynamics_interior(fg, cfg, fst);
+    apply_boundary_conditions(fg, cfg, fst, cl_vortex);
+}
+
+} // namespace singh
