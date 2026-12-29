@@ -81,7 +81,11 @@ void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st) 
             double lv_sum = 0.0;
             if (cfg.viscous) {
                 const double rho = st.W(0, i, j);
-                const double diff = (gamma_over_Re / rho) * (st.mu_l(i, j) * inv_Pr + st.mu_t(i, j) * inv_Prt);
+                double mut_dt = st.mu_t(i, j);
+                if (j == 0 && g.is_wake_cell(i)) {
+                    mut_dt = std::max(mut_dt, 0.25 * (mut_dt + st.mu_t(i, -1)));
+                }
+                const double diff = (gamma_over_Re / rho) * (st.mu_l(i, j) * inv_Pr + mut_dt * inv_Prt);
                 const double sxi2 = g.s_avg_xi_mag(i, j) * g.s_avg_xi_mag(i, j);
                 const double seta2 = g.s_avg_eta_mag(i, j) * g.s_avg_eta_mag(i, j);
                 lv_sum = diff * (sxi2 + seta2) / vol;
