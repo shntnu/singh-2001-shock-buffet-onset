@@ -213,20 +213,37 @@ def plot_singh_s1_s5() -> None:
         ("S4", "p_x0.524", 0.695, "S4 (M=0.775, α=2.5°, x=0.524)"),
         ("S5", "p_x0.748", 1.100, "S5 (M=0.800, α=1.4°, x=0.748)"),
     ]:
-        hpath = RUNS_DIR / f"singh_{cid}_cold_nofmg" / "history.csv"
-        if hpath.exists():
-            h = read_csv_rows(hpath)
-            wu = [float(r["wu"]) for r in h]
-            pv = [float(r[col_name]) for r in h]
-            ax.plot(wu, pv, "-", color=colors[cid], lw=1.8, label=f"{lbl}")
-        ax.axhline(targ, color=colors[cid], ls="--", lw=1.3, label=f"{cid} Singh target ({targ:.3f})")
+        hp1 = RUNS_DIR / f"singh_{cid}_cold_cwk1" / "history.csv"
+        if hp1.exists():
+            h1 = read_csv_rows(hp1)
+            ax.plot(
+                [float(r["wu"]) for r in h1],
+                [float(r[col_name]) for r in h1],
+                "-",
+                color=colors[cid],
+                lw=1.8,
+                label=f"{lbl} (Cwk=1.0)",
+            )
+        hp0 = RUNS_DIR / f"singh_{cid}_cold_nofmg" / "history.csv"
+        if hp0.exists():
+            h0 = read_csv_rows(hp0)
+            ax.plot(
+                [float(r["wu"]) for r in h0],
+                [float(r[col_name]) for r in h0],
+                ":",
+                color=colors[cid],
+                lw=1.3,
+                alpha=0.85,
+                label=f"{cid} (Cwk=0.25)",
+            )
+        ax.axhline(targ, color=colors[cid], ls="--", lw=1.2, alpha=0.85, label=f"{cid} Singh target ({targ:.3f})")
 
     ax.set_xlim(0, 1500)
     ax.set_xlabel("Work Units (Jameson fine-step WU)")
     ax.set_ylabel(r"Nondimensional local pressure $p^* = p / (\rho_\infty U_\infty^2)$")
     ax.set_title("Local Pressure Probes (Figs. 4b & 5b Verification)")
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=8.0, loc="center right")
+    ax.legend(fontsize=7.3, loc="center right")
 
     # Panel 3: Upper-surface Cp(x) across S1-S5 (vortex=off, Cwk=1.0)
     ax = axes[2]
