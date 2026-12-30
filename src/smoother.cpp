@@ -252,7 +252,7 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
     const double gamma_rk = cfg.rk_gamma;
     const double gm1 = cfg.gamma - 1.0;
     const bool use_coarse_2nd = (is_coarse_level && cfg.coarse_dissipation == "fixed_2nd");
-    const bool check_rel = (cfg.mg_max_rel_change > 0.0);
+    const bool check_rel = (is_coarse_level || cfg.mg_rel_guard_fine) && (cfg.mg_max_rel_change > 0.0);
     const double max_rel = cfg.mg_max_rel_change;
 
     // Stage 0 preparation: save W0, evaluate viscous flux Qv(W0), spectral radii, dt, IRS weights
@@ -341,15 +341,18 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
             apply_irs(g, cfg, st, st.dW);
         }
 
-        // Update W = W0 - dW with strict positivity guard
+        // Update W = W0 - dW with strict positivity guard & optional relative-change limiter
         int n_bad = 0;
-        #pragma omp parallel for schedule(static) reduction(+:n_bad)
+        long long stage_rel_clips = 0;
+        #pragma omp parallel for schedule(static) reduction(+:n_bad,stage_rel_clips)
         for (int j = 0; j < nj; ++j) {
             for (int i = 0; i < ni; ++i) {
                 const double r0 = st.W0(0, i, j);
                 const double ru0 = st.W0(1, i, j);
                 const double rv0 = st.W0(2, i, j);
                 const double rE0 = st.W0(3, i, j);
+                const double u2_0 = (r0 > 1e-12) ? ((ru0 * ru0 + rv0 * rv0) / (r0 * r0)) : 0.0;
+                const double u2_cap = std::max(16.0, 1.05 * u2_0);
                 const double p0 = check_rel ? std::max(gm1 * (rE0 - 0.5 * (ru0 * ru0 + rv0 * rv0) / r0), 1e-6) : 1.0;
                 const double r_min = check_rel ? std::max(1e-6, (1.0 - max_rel) * r0) : 1e-6;
                 const double p_min = check_rel ? std::max(1e-6, (1.0 - max_rel) * p0) : 1e-6;
@@ -366,8 +369,12 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
                              : -1.0;
                 double u2_new = (r_new > 1e-6) ? ((ru_new * ru_new + rv_new * rv_new) / (r_new * r_new)) : 1e300;
 
-                if (!std::isfinite(p_new) || r_new <= r_min || p_new <= p_min
-                    || r_new > r_max || p_new > p_max || (check_rel && u2_new > 16.0)) {
+                const bool hard_fail0 = (!std::isfinite(p_new) || r_new <= 1e-6 || p_new <= 1e-6);
+                const bool soft_fail0 = check_rel && (r_new <= r_min || p_new <= p_min
+                                                   || r_new > r_max || p_new > p_max || u2_new > u2_cap);
+
+                if (hard_fail0 || soft_fail0) {
+                    if (check_rel) ++stage_rel_clips;
                     // Under-relax safely if a transient overshoot tries to push rho/p negative or jump wildly
                     double relax = 0.5;
                     bool ok = false;
@@ -382,14 +389,17 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
                               : -1.0;
                         u2_new = (r_new > 1e-6) ? ((ru_new * ru_new + rv_new * rv_new) / (r_new * r_new)) : 1e300;
                         if (std::isfinite(p_new) && r_new > r_min && p_new > p_min
-                            && r_new <= r_max && p_new <= p_max && (!check_rel || u2_new <= 16.0)) {
+                            && r_new <= r_max && p_new <= p_max && (!check_rel || u2_new <= u2_cap)) {
                             ok = true;
                             break;
                         }
                         relax *= 0.5;
                     }
                     if (!ok) {
-                        if (!check_rel) ++n_bad;
+                        // Unconditionally count hard thermodynamic/NaN failures toward n_bad ([B2] / [P1-AGY-d6278752])
+                        if (!std::isfinite(p_new) || r_new <= 1e-6 || p_new <= 1e-6) {
+                            ++n_bad;
+                        }
                         r_new = r0;
                         ru_new = ru0;
                         rv_new = rv0;
@@ -403,6 +413,7 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
                 st.W(3, i, j) = rE_new;
             }
         }
+        st.rel_clips += stage_rel_clips;
         if (n_bad > ni * nj / 10) {
             throw std::runtime_error("Solver diverged: excessive non-positive cells (" + std::to_string(n_bad) + ")");
         }

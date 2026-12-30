@@ -12,6 +12,7 @@ figures to `figures/`:
 
 from __future__ import annotations
 
+import argparse
 import csv
 from pathlib import Path
 
@@ -177,9 +178,63 @@ def plot_mcdevitt_okuno_cp() -> None:
     print(f"Saved {out}")
 
 
-def plot_singh_s1_s5() -> None:
+def load_or_cache_singh_histories(runs_dir: Path) -> dict[tuple[str, str], list[dict[str, str]]]:
+    """Export/read compact S1-S5 convergence histories (`singh_s1_s5_histories.csv`).
+
+    Schema (`[P4-AGY-f69b18c2]`): case_id,variant,cycle,wu,CL,p_x0.524,p_x0.748
+    covering `cold_cwk1.0` (S1-S5) and `baseline_cold_cwk0.25` (S1-S5).
+    """
+    cache_csv = EXP_DIR / "singh_s1_s5_histories.csv"
+    raw_specs = []
+    for cid in ("S1", "S2", "S3", "S4", "S5"):
+        raw_specs.append((cid, "cold_cwk1.0", runs_dir / f"singh_{cid}_cold_cwk1" / "history.csv"))
+        raw_specs.append((cid, "baseline_cold_cwk0.25", runs_dir / f"singh_{cid}_cold_nofmg" / "history.csv"))
+
+    have_all_raw = all(hp.exists() for _, _, hp in raw_specs)
+    if have_all_raw:
+        out_rows = []
+        grouped: dict[tuple[str, str], list[dict[str, str]]] = {}
+        for cid, variant, hp in raw_specs:
+            h = read_csv_rows(hp)
+            n = len(h)
+            # Uniformly downsample every 3 cycles while preserving cycle 1 and final cycle
+            idxs = sorted(set(list(range(0, n, 3)) + [n - 1]))
+            sub_rows = []
+            for idx in idxs:
+                r = h[idx]
+                row = {
+                    "case_id": cid,
+                    "variant": variant,
+                    "cycle": str(int(float(r["cycle"]))),
+                    "wu": f"{float(r['wu']):.4f}",
+                    "CL": f"{float(r['CL']):.6f}",
+                    "p_x0.524": f"{float(r['p_x0.524']):.6f}",
+                    "p_x0.748": f"{float(r['p_x0.748']):.6f}",
+                }
+                out_rows.append(row)
+                sub_rows.append(row)
+            grouped[(cid, variant)] = sub_rows
+        with open(cache_csv, "w", newline="") as f:
+            w = csv.DictWriter(
+                f,
+                fieldnames=["case_id", "variant", "cycle", "wu", "CL", "p_x0.524", "p_x0.748"],
+            )
+            w.writeheader()
+            w.writerows(out_rows)
+        return grouped
+
+    if not cache_csv.exists():
+        raise FileNotFoundError(f"Neither {runs_dir} nor cached {cache_csv} found.")
+    grouped = {}
+    for r in read_csv_rows(cache_csv):
+        grouped.setdefault((r["case_id"], r["variant"]), []).append(r)
+    return grouped
+
+
+def plot_singh_s1_s5(fig_dir: Path, runs_dir: Path) -> None:
     surf_rows = read_csv_rows(EXP_DIR / "surface_cp_singh_s1_s5.csv")
     sum_rows = read_csv_rows(EXP_DIR / "singh_steady_targets.csv")
+    hist_map = load_or_cache_singh_histories(runs_dir)
 
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.7), dpi=180)
 
@@ -188,14 +243,12 @@ def plot_singh_s1_s5() -> None:
     colors = {"S1": "#1f77b4", "S2": "#ff7f0e", "S3": "#d62728", "S4": "#2ca02c", "S5": "#9467bd"}
     targets = {"S1": 0.543, "S2": 0.660, "S3": 0.680, "S4": 0.431, "S5": 0.264}
     for cid in ("S1", "S2", "S3", "S4", "S5"):
-        hp1 = RUNS_DIR / f"singh_{cid}_cold_cwk1" / "history.csv"
-        if hp1.exists():
-            h = read_csv_rows(hp1)
+        h = hist_map.get((cid, "cold_cwk1.0"), [])
+        if h:
             ax.plot([float(r["wu"]) for r in h], [float(r["CL"]) for r in h],
                     "-", color=colors[cid], lw=1.7, label=f"{cid} (Cwk=1.0)")
-        hp0 = RUNS_DIR / f"singh_{cid}_cold_nofmg" / "history.csv"
-        if hp0.exists() and cid in ("S2", "S3"):
-            h0 = read_csv_rows(hp0)
+        h0 = hist_map.get((cid, "baseline_cold_cwk0.25"), [])
+        if h0 and cid in ("S2", "S3"):
             ax.plot([float(r["wu"]) for r in h0], [float(r["CL"]) for r in h0],
                     "-", color=colors[cid], lw=0.8, alpha=0.42, label=f"{cid} (Cwk=0.25)")
         ax.axhline(targets[cid], color=colors[cid], ls="--", lw=1.1, alpha=0.85)
@@ -213,9 +266,8 @@ def plot_singh_s1_s5() -> None:
         ("S4", "p_x0.524", 0.695, "S4 (M=0.775, α=2.5°, x=0.524)"),
         ("S5", "p_x0.748", 1.100, "S5 (M=0.800, α=1.4°, x=0.748)"),
     ]:
-        hp1 = RUNS_DIR / f"singh_{cid}_cold_cwk1" / "history.csv"
-        if hp1.exists():
-            h1 = read_csv_rows(hp1)
+        h1 = hist_map.get((cid, "cold_cwk1.0"), [])
+        if h1:
             ax.plot(
                 [float(r["wu"]) for r in h1],
                 [float(r[col_name]) for r in h1],
@@ -224,9 +276,8 @@ def plot_singh_s1_s5() -> None:
                 lw=1.8,
                 label=f"{lbl} (Cwk=1.0)",
             )
-        hp0 = RUNS_DIR / f"singh_{cid}_cold_nofmg" / "history.csv"
-        if hp0.exists():
-            h0 = read_csv_rows(hp0)
+        h0 = hist_map.get((cid, "baseline_cold_cwk0.25"), [])
+        if h0:
             ax.plot(
                 [float(r["wu"]) for r in h0],
                 [float(r[col_name]) for r in h0],
@@ -234,7 +285,7 @@ def plot_singh_s1_s5() -> None:
                 color=colors[cid],
                 lw=1.3,
                 alpha=0.85,
-                label=f"{cid} (Cwk=0.25)",
+                label=f"{lbl} (Cwk=0.25)",
             )
         ax.axhline(targ, color=colors[cid], ls="--", lw=1.2, alpha=0.85, label=f"{cid} Singh target ({targ:.3f})")
 
@@ -268,13 +319,13 @@ def plot_singh_s1_s5() -> None:
     ax.legend(fontsize=7.8, loc="lower right")
 
     fig.tight_layout()
-    out = FIG_DIR / "phase2_singh_s1_s5_steady.png"
+    out = fig_dir / "phase2_singh_s1_s5_steady.png"
     fig.savefig(out)
     plt.close(fig)
     print(f"Saved {out}")
 
 
-def plot_ofat_sensitivity() -> None:
+def plot_ofat_sensitivity(fig_dir: Path) -> None:
     rows = read_csv_rows(EXP_DIR / "ofat_sensitivity_matrix.csv")
     # Exclude baseline row from bar list
     s1_rows = [r for r in rows if r["case_id"] == "S1" and r["variant_id"] != "baseline"]
@@ -335,22 +386,29 @@ def plot_ofat_sensitivity() -> None:
     axes[0].invert_yaxis()
 
     fig.tight_layout()
-    out = FIG_DIR / "phase2_ofat_sensitivity.png"
+    out = fig_dir / "phase2_ofat_sensitivity.png"
     fig.savefig(out)
     plt.close(fig)
     print(f"Saved {out}")
 
 
 def main() -> None:
+    global FIG_DIR
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fig-dir", type=Path, default=FIG_DIR)
+    parser.add_argument("--runs-dir", type=Path, default=RUNS_DIR)
+    args = parser.parse_args()
+
+    FIG_DIR = args.fig_dir
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     if (EXP_DIR / "martinelli_jameson_1988.csv").exists():
         plot_martinelli_jameson()
     if (EXP_DIR / "mcdevitt_okuno_comparison.csv").exists():
         plot_mcdevitt_okuno_cp()
     if (EXP_DIR / "singh_steady_targets.csv").exists():
-        plot_singh_s1_s5()
+        plot_singh_s1_s5(FIG_DIR, args.runs_dir)
     if (EXP_DIR / "ofat_sensitivity_matrix.csv").exists():
-        plot_ofat_sensitivity()
+        plot_ofat_sensitivity(FIG_DIR)
 
 
 if __name__ == "__main__":

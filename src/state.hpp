@@ -154,6 +154,10 @@ struct LevelState {
     std::vector<double> tau_wx;
     std::vector<double> tau_wy;
 
+    // Diagnostic counters for relative-change limiter hits (WP1 / [B2])
+    long long rel_clips = 0;
+    long long prolong_clips = 0;
+
     void allocate(int ni, int nj) {
         W.resize(ni, nj);
         W0.resize(ni, nj);
@@ -190,6 +194,8 @@ struct LevelState {
         vort.resize(ni, nj);
         tau_wx.assign(static_cast<size_t>(ni), 0.0);
         tau_wy.assign(static_cast<size_t>(ni), 0.0);
+        rel_clips = 0;
+        prolong_clips = 0;
     }
 };
 

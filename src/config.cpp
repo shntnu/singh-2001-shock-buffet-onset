@@ -94,6 +94,7 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "mg_coarse_cfl") cfg.mg_coarse_cfl = std::stod(val);
     else if (key == "mg_prolong_relax") cfg.mg_prolong_relax = std::stod(val);
     else if (key == "mg_max_rel_change") cfg.mg_max_rel_change = std::stod(val);
+    else if (key == "mg_rel_guard_fine") cfg.mg_rel_guard_fine = parse_bool(val);
     else if (key == "fmg") cfg.fmg = parse_bool(val);
     else if (key == "fmg_cycles") cfg.fmg_cycles = std::stoi(val);
     else if (key == "bl_tau_mode") cfg.bl_tau_mode = val;

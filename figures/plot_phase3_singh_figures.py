@@ -18,6 +18,7 @@ when `build/phase3_runs/` is present so plots remain regenerable on a clean chec
 
 from __future__ import annotations
 
+import argparse
 import csv
 import struct
 from pathlib import Path
@@ -37,6 +38,13 @@ RUNS_DIR = REPO_ROOT / "build" / "phase3_runs"
 def read_csv_rows(path: Path) -> list[dict[str, str]]:
     with open(path) as f:
         return list(csv.DictReader(f))
+
+
+def load_sweep_lookup() -> dict[tuple[str, float], dict[str, str]]:
+    out: dict[tuple[str, float], dict[str, str]] = {}
+    for r in read_csv_rows(EXP_DIR / "multi_mach_buffet_sweeps.csv"):
+        out[(r["series"], round(float(r["alpha_deg"]), 2))] = r
+    return out
 
 
 def critical_cp(mach: float, gamma: float = 1.4) -> float:
@@ -79,19 +87,37 @@ TIMESERIES_KEYS: list[tuple[str, str, int]] = [
 
 
 def load_or_cache_timeseries() -> dict[str, np.ndarray]:
-    """Return {curve_id: array[:, [wu, CL, p524, p630, p748]]}, writing compact CSV cache if build/ exists."""
+    """Return {curve_id: array[:, [wu, CL, p524, p630, p748]]}, updating compact CSV cache for any raw runs present."""
     cache_csv = EXP_DIR / "fig1_to_fig7_timeseries.csv"
     data: dict[str, np.ndarray] = {}
 
-    have_raw = all((RUNS_DIR / rel).exists() for _, rel, _ in TIMESERIES_KEYS)
-    if have_raw:
-        out_rows = []
-        for cid, rel, stride in TIMESERIES_KEYS:
-            h = np.loadtxt(RUNS_DIR / rel, delimiter=",", skiprows=1)
+    if cache_csv.exists():
+        grouped: dict[str, list[list[float]]] = {}
+        for r in read_csv_rows(cache_csv):
+            grouped.setdefault(r["curve_id"], []).append(
+                [float(r["wu"]), float(r["CL"]), float(r["p524"]), float(r["p630"]), float(r["p748"])]
+            )
+        data = {k: np.array(v, dtype=float) for k, v in grouped.items()}
+
+    updated_any = False
+    for cid, rel, stride in TIMESERIES_KEYS:
+        hp = RUNS_DIR / rel
+        if hp.exists():
+            h = np.loadtxt(hp, delimiter=",", skiprows=1)
+            if h.ndim == 1:
+                h = h[None, :]
             idx = np.unique(np.append(np.arange(0, len(h), stride), len(h) - 1))
-            sub = h[idx][:, [1, 8, 13, 14, 15]]
-            data[cid] = sub
-            for row in sub:
+            data[cid] = h[idx][:, [1, 8, 13, 14, 15]]
+            updated_any = True
+
+    missing = [cid for cid, _, _ in TIMESERIES_KEYS if cid not in data]
+    if missing:
+        raise FileNotFoundError(f"Missing timeseries curves (neither in {RUNS_DIR} nor {cache_csv}): {missing}")
+
+    if updated_any:
+        out_rows = []
+        for cid, _, _ in TIMESERIES_KEYS:
+            for row in data[cid]:
                 out_rows.append(
                     {
                         "curve_id": cid,
@@ -106,16 +132,7 @@ def load_or_cache_timeseries() -> dict[str, np.ndarray]:
             w = csv.DictWriter(f, fieldnames=["curve_id", "wu", "CL", "p524", "p630", "p748"])
             w.writeheader()
             w.writerows(out_rows)
-        return data
-
-    if not cache_csv.exists():
-        raise FileNotFoundError(f"Neither build/phase3_runs nor cached {cache_csv} found.")
-    grouped: dict[str, list[list[float]]] = {}
-    for r in read_csv_rows(cache_csv):
-        grouped.setdefault(r["curve_id"], []).append(
-            [float(r["wu"]), float(r["CL"]), float(r["p524"]), float(r["p630"]), float(r["p748"])]
-        )
-    return {k: np.array(v, dtype=float) for k, v in grouped.items()}
+    return data
 
 
 def load_or_cache_surface_phases() -> dict[str, dict[str, np.ndarray]]:
@@ -193,20 +210,45 @@ def read_field_bin(path: Path) -> dict[str, np.ndarray] | None:
     return out
 
 
-def plot_fig1(ts: dict[str, np.ndarray]) -> None:
+def load_or_cache_nearfield() -> dict[str, np.ndarray] | None:
+    """Cache/load compact near-airfoil (xc, yc, mach, u) float32 array for Fig. 3f ([B1])."""
+    cache_npz = EXP_DIR / "m0725_a540_nearfield.npz"
+    fld = read_field_bin(RUNS_DIR / "snapshots_m0725_a540" / "field.bin")
+    if fld is not None:
+        gamma = 1.4
+        a = np.sqrt(np.maximum(gamma * fld["p"] / np.maximum(fld["rho"], 1e-8), 1e-8))
+        mach_loc = np.hypot(fld["u"], fld["v"]) / a
+        xc, yc, u = fld["xc"], fld["yc"], fld["u"]
+        mask = (xc >= -0.45) & (xc <= 1.65) & (yc >= -0.55) & (yc <= 0.75)
+        out = {
+            "xc": xc[mask].astype(np.float32),
+            "yc": yc[mask].astype(np.float32),
+            "mach": mach_loc[mask].astype(np.float32),
+            "u": u[mask].astype(np.float32),
+        }
+        np.savez_compressed(cache_npz, **out)
+        return out
+    if cache_npz.exists():
+        with np.load(cache_npz) as z:
+            return {k: np.array(z[k], dtype=np.float64) for k in ("xc", "yc", "mach", "u")}
+    return None
+
+
+def plot_fig1(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, str]]) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.6), dpi=180, constrained_layout=True)
 
     # Panel (a): Full 0..2000 WU lift evolution
     ax = axes[0]
     specs = [
-        ("m0725_2lv_a3.50", r"$\alpha = 3.5^\circ$ (Present 2L-V)", "-", "#1f77b4", 0.543),
-        ("m0725_2lv_a4.50", r"$\alpha = 4.5^\circ$ (Present 2L-V)", "--", "#2ca02c", 0.660),
-        ("m0725_2lv_a4.70", r"$\alpha = 4.7^\circ$ (Present 2L-V)", "-.", "#d62728", 0.680),
+        ("m0725_2lv_a3.50", 3.50, r"$\alpha = 3.5^\circ$ (Present 2L-V)", "-", "#1f77b4", 0.543),
+        ("m0725_2lv_a4.50", 4.50, r"$\alpha = 4.5^\circ$ (Present 2L-V)", "--", "#2ca02c", 0.660),
+        ("m0725_2lv_a4.70", 4.70, r"$\alpha = 4.7^\circ$ (Present 2L-V)", "-.", "#d62728", 0.680),
     ]
-    for cid, lbl, ls, col, singh_cl in specs:
+    for cid, alpha_v, lbl, ls, col, singh_cl in specs:
         c = ts[cid]
         m = c[:, 0] <= 2000.0
-        ax.plot(c[m, 0], c[m, 1], ls, color=col, lw=1.7, label=f"{lbl}: {np.mean(c[m,1][-40:]):.4f}")
+        cl_tab = float(sw.get(("M0725_2LV_cwk025", alpha_v), {}).get("CL_mean_Q4", np.mean(c[m, 1][-40:])))
+        ax.plot(c[m, 0], c[m, 1], ls, color=col, lw=1.7, label=f"{lbl}: {cl_tab:.4f}")
         ax.axhline(singh_cl, color=col, ls=":", lw=1.0, alpha=0.65)
         ax.text(2030, singh_cl, f"Singh {singh_cl:.3f}", fontsize=7.5, color=col, va="center")
 
@@ -227,9 +269,7 @@ def plot_fig1(ts: dict[str, np.ndarray]) -> None:
         ("m0725_1lsg_a4.70", r"$\alpha = 4.7^\circ$ (1L-SG, $\Delta C_L \to 1.5\times 10^{-4}$)", "#9467bd"),
     ]:
         c = ts[cid]
-        tail = c[c[:, 0] >= 500.0]
         if cid.endswith("1lsg_a4.70"):
-            # Show 500..4000 mapped on secondary top or clip to 500..2100? Plot 500..2100 directly on WU axis
             tail = c[(c[:, 0] >= 500.0) & (c[:, 0] <= 2100.0)]
         else:
             tail = c[(c[:, 0] >= 500.0) & (c[:, 0] <= 2000.0)]
@@ -249,7 +289,7 @@ def plot_fig1(ts: dict[str, np.ndarray]) -> None:
     plt.close(fig)
 
 
-def plot_fig2(ts: dict[str, np.ndarray]) -> None:
+def plot_fig2(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, str]]) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(13.0, 4.7), dpi=180, constrained_layout=True)
 
     # Panel (a): Smooth BL peak C_wk=0.25 exact onset at alpha = 4.8 deg
@@ -257,9 +297,11 @@ def plot_fig2(ts: dict[str, np.ndarray]) -> None:
     c47 = ts["m0725_2lv_a4.70"]
     c48 = ts["m0725_2lv_a4.80"]
     c48_sg = ts["m0725_1lsg_a4.80"]
+    dcl_48_2lv = float(sw.get(("M0725_2LV_cwk025", 4.80), {}).get("dCL_Q4_ptp", 0.0465))
+    dcl_48_sg = float(sw.get(("M0725_1LSG_cwk025", 4.80), {}).get("dCL_Q4_ptp", 0.0355))
     ax.plot(c47[:, 0], c47[:, 1], "--", color="#1f77b4", lw=1.3, label=r"$\alpha = 4.7^\circ$ Pre-onset (2L-V, damped)")
-    ax.plot(c48[:, 0], c48[:, 1], "-", color="#d62728", lw=1.6, label=r"$\alpha = 4.8^\circ$ Onset (2L-V, $\Delta C_L = 0.0465$)")
-    ax.plot(c48_sg[:, 0], c48_sg[:, 1], "-.", color="#2ca02c", lw=1.4, label=r"$\alpha = 4.8^\circ$ Onset (1L-SG, $\Delta C_L = 0.0355$)")
+    ax.plot(c48[:, 0], c48[:, 1], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 4.8^\circ$ Onset (2L-V, $\Delta C_L = {dcl_48_2lv:.4f}$)")
+    ax.plot(c48_sg[:, 0], c48_sg[:, 1], "-.", color="#2ca02c", lw=1.4, label=rf"$\alpha = 4.8^\circ$ Onset (1L-SG, $\Delta C_L = {dcl_48_sg:.4f}$)")
     ax.axhspan(0.691, 0.694, color="gold", alpha=0.35, label=r"Singh Fig. 2 band ($0.692 \pm 0.0015$)")
     ax.set_xlim(0, 4000)
     ax.set_ylim(0.615, 0.705)
@@ -303,7 +345,12 @@ def plot_fig2(ts: dict[str, np.ndarray]) -> None:
     plt.close(fig)
 
 
-def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> None:
+def plot_fig3(
+    ts: dict[str, np.ndarray],
+    phases: dict[str, dict[str, Any]],
+    nearfield: dict[str, np.ndarray] | None,
+    sw: dict[tuple[str, float], dict[str, str]],
+) -> None:
     fig, axes = plt.subplots(3, 2, figsize=(13.6, 12.2), dpi=180, constrained_layout=True)
 
     c50 = ts["m0725_2lv_a5.00"]
@@ -311,9 +358,16 @@ def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> N
     c54 = ts["m0725_2lv_a5.40"]
     c54_sg = ts["m0725_1lsg_a5.40"]
 
+    r50 = sw.get(("M0725_2LV_cwk025", 5.00), {})
+    r54 = sw.get(("M0725_2LV_cwk025", 5.40), {})
+    dcl50 = float(r50.get("dCL_Q4_ptp", 0.1985))
+    p524_50 = float(r50.get("p524_mean_Q4", np.mean(c50[-80:, 2])))
+    dcl54 = float(r54.get("dCL_Q4_ptp", 0.5157))
+    p630_54 = float(r54.get("p630_mean_Q4", np.mean(c54[-80:, 3])))
+
     # (a) Fig. 3a: alpha = 5.0 deg CL
     ax = axes[0, 0]
-    ax.plot(c50[:, 0], c50[:, 1], "-", color="#1f77b4", lw=1.5, label=r"Present 2L-V ($\Delta C_L = 0.199$)")
+    ax.plot(c50[c50[:, 0] <= 2100, 0], c50[c50[:, 0] <= 2100, 1], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\Delta C_L = {dcl50:.3f}$)")
     ax.plot(c50_sg[c50_sg[:, 0] <= 2100, 0], c50_sg[c50_sg[:, 0] <= 2100, 1], "--", color="#2ca02c", lw=1.3, label="Present 1L-SG")
     ax.axhline(0.7095, color="k", ls=":", lw=1.2, label=r"Singh Fig. 3a ($0.7095 \pm 0.0005$)")
     ax.set_xlim(0, 2100)
@@ -325,7 +379,7 @@ def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> N
 
     # (b) Fig. 3b: alpha = 5.0 deg Local Pressure at x/c = 0.524
     ax = axes[0, 1]
-    ax.plot(c50[:, 0], c50[:, 2], "-", color="#1f77b4", lw=1.5, label=f"Present 2L-V (mean {np.mean(c50[-80:,2]):.4f})")
+    ax.plot(c50[c50[:, 0] <= 2100, 0], c50[c50[:, 0] <= 2100, 2], "-", color="#1f77b4", lw=1.5, label=f"Present 2L-V (mean {p524_50:.4f})")
     ax.plot(c50_sg[c50_sg[:, 0] <= 2100, 0], c50_sg[c50_sg[:, 0] <= 2100, 2], "--", color="#2ca02c", lw=1.3, label="Present 1L-SG")
     ax.axhline(1.1525, color="k", ls=":", lw=1.2, label=r"Singh Fig. 3b ($1.1525 \pm 0.001$)")
     ax.axhline(critical_pstar(0.725), color="#d62728", ls="--", lw=0.9, alpha=0.7, label=f"Sonic $p^*$ = {critical_pstar(0.725):.3f}")
@@ -338,7 +392,7 @@ def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> N
 
     # (c) Fig. 3c: alpha = 5.4 deg CL
     ax = axes[1, 0]
-    ax.plot(c54[:, 0], c54[:, 1], "-", color="#d62728", lw=1.5, label=r"Present 2L-V ($\Delta C_L = 0.516$)")
+    ax.plot(c54[c54[:, 0] <= 2100, 0], c54[c54[:, 0] <= 2100, 1], "-", color="#d62728", lw=1.5, label=rf"Present 2L-V ($\Delta C_L = {dcl54:.3f}$)")
     ax.plot(c54_sg[c54_sg[:, 0] <= 2100, 0], c54_sg[c54_sg[:, 0] <= 2100, 1], "--", color="#2ca02c", lw=1.3, label="Present 1L-SG")
     ax.axhline(0.729, color="k", ls=":", lw=1.2, label=r"Singh Fig. 3c ($0.729 \pm 0.0025$)")
     ax.set_xlim(0, 2100)
@@ -350,7 +404,7 @@ def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> N
 
     # (d) Fig. 3d: alpha = 5.4 deg Local Pressure at x/c = 0.630
     ax = axes[1, 1]
-    ax.plot(c54[:, 0], c54[:, 3], "-", color="#d62728", lw=1.5, label=f"Present 2L-V (mean {np.mean(c54[-80:,3]):.4f})")
+    ax.plot(c54[c54[:, 0] <= 2100, 0], c54[c54[:, 0] <= 2100, 3], "-", color="#d62728", lw=1.5, label=f"Present 2L-V (mean {p630_54:.4f})")
     ax.plot(c54_sg[c54_sg[:, 0] <= 2100, 0], c54_sg[c54_sg[:, 0] <= 2100, 3], "--", color="#2ca02c", lw=1.3, label="Present 1L-SG")
     ax.axhline(1.259, color="k", ls=":", lw=1.2, label=r"Singh Fig. 3d ($1.259 \pm 0.0015$)")
     ax.axhline(critical_pstar(0.725), color="#1f77b4", ls="--", lw=0.9, alpha=0.7, label=f"Sonic $p^*$ = {critical_pstar(0.725):.3f}")
@@ -387,25 +441,22 @@ def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> N
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7.3, loc="upper right")
 
-    # (f) 2D Mach field + sonic line + u < 0 separated bubble (or shock excursion history fallback)
+    # (f) 2D Mach field + sonic line + u < 0 separated bubble (from field.bin or compact nearfield.npz)
     ax = axes[2, 1]
-    fld = read_field_bin(RUNS_DIR / "snapshots_m0725_a540" / "field.bin")
-    if fld is not None:
-        gamma = 1.4
-        a = np.sqrt(np.maximum(gamma * fld["p"] / np.maximum(fld["rho"], 1e-8), 1e-8))
-        mach_loc = np.hypot(fld["u"], fld["v"]) / a
-        xc, yc = fld["xc"], fld["yc"]
-        # Mask to near-airfoil window [-0.25, 1.45] x [-0.35, 0.55]
+    if nearfield is not None:
+        xc = nearfield["xc"].ravel()
+        yc = nearfield["yc"].ravel()
+        mach_loc = nearfield["mach"].ravel()
+        u_loc = nearfield["u"].ravel()
         cf_plot = ax.tricontourf(
-            xc.ravel(),
-            yc.ravel(),
-            np.clip(mach_loc.ravel(), 0.0, 1.55),
+            xc,
+            yc,
+            np.clip(mach_loc, 0.0, 1.55),
             levels=np.linspace(0.0, 1.55, 32),
             cmap="RdYlBu_r",
         )
-        ax.tricontour(xc.ravel(), yc.ravel(), mach_loc.ravel(), levels=[1.0], colors="k", linewidths=1.4)
-        ax.tricontour(xc.ravel(), yc.ravel(), fld["u"].ravel(), levels=[0.0], colors="magenta", linestyles="--", linewidths=1.2)
-        # Overlay NACA 0012 closed airfoil body
+        ax.tricontour(xc, yc, mach_loc, levels=[1.0], colors="k", linewidths=1.4)
+        ax.tricontour(xc, yc, u_loc, levels=[0.0], colors="magenta", linestyles="--", linewidths=1.2)
         x_af = np.linspace(0.0, 1.0, 200)
         y_af = 0.6 * (0.2969 * np.sqrt(x_af) - 0.1260 * x_af - 0.3516 * x_af**2 + 0.2843 * x_af**3 - 0.1036 * x_af**4)
         ax.fill(np.concatenate([x_af, x_af[::-1]]), np.concatenate([y_af, -y_af[::-1]]), color="lightgray", edgecolor="k", lw=1.0, zorder=5)
@@ -417,27 +468,24 @@ def plot_fig3(ts: dict[str, np.ndarray], phases: dict[str, dict[str, Any]]) -> N
         ax.set_ylabel(r"$y/c$")
         ax.set_title(r"(f) 2D Mach Field ($M=1$ Black, $u=0$ Bubble Magenta; No TE Vortex Street)", fontsize=9.8)
     else:
-        snaps = read_csv_rows(EXP_DIR / "m0725_a540_cycle_snapshots.csv")
-        wus = [float(r["wu"]) for r in snaps]
-        ax.plot(wus, [float(r["xs_grad"]) for r in snaps], "o-", color="#d62728", ms=3.5, label=r"Upper shock $x_{s,\mathrm{grad}}/c$")
-        ax.plot(wus, [float(r["sep_frac"]) for r in snaps], "s--", color="#1f77b4", ms=3.5, label="Upper separated chord fraction")
-        ax.set_xlabel("Cycle Work Units (WU)")
-        ax.set_ylabel("Chord Fraction")
-        ax.set_title(r"(f) Upper Shock Excursion & Separation Fraction ($\alpha=5.4^\circ$, Lower $C_f > 0$)", fontsize=9.8)
-        ax.grid(True, alpha=0.3)
-        ax.legend(fontsize=8.0)
+        raise FileNotFoundError(
+            "Missing both build/phase3_runs/snapshots_m0725_a540/field.bin and experiments/phase3_buffet/m0725_a540_nearfield.npz"
+        )
 
     fig.savefig(FIG_DIR / "fig3_m0725_postonset_buffet.png", dpi=180)
     plt.close(fig)
 
 
-def plot_fig4(ts: dict[str, np.ndarray]) -> None:
+def plot_fig4(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, str]]) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.5), dpi=180, constrained_layout=True)
     c = ts["m0775_2lv_a2.50"]
     m = c[:, 0] <= 1500.0
+    r25 = sw.get(("M0775_2LV_cwk025", 2.50), {})
+    cl_end = float(r25.get("CL_mean_Q4", np.mean(c[m, 1][-40:])))
+    p_end = float(r25.get("p524_mean_Q4", np.mean(c[m, 2][-40:])))
 
     ax = axes[0]
-    ax.plot(c[m, 0], c[m, 1], "-", color="#1f77b4", lw=1.7, label=f"Present 2L-V (settles to {np.mean(c[m,1][-40:]):.4f})")
+    ax.plot(c[m, 0], c[m, 1], "-", color="#1f77b4", lw=1.7, label=f"Present 2L-V (settles to {cl_end:.4f})")
     ax.axhline(0.431, color="k", ls=":", lw=1.3, label="Singh Fig. 4a (0.431)")
     ax.axhline(0.488, color="#2ca02c", ls="--", lw=1.1, label="McDevitt & Okuno Fig. 21 free-air $C_n$ (0.488)")
     ax.set_xlim(0, 1550)
@@ -449,7 +497,6 @@ def plot_fig4(ts: dict[str, np.ndarray]) -> None:
     ax.legend(fontsize=8.0, loc="lower right")
 
     ax = axes[1]
-    p_end = float(np.mean(c[m, 2][-40:]))
     err_pct = 100.0 * (p_end - 0.695) / 0.695
     ax.plot(c[m, 0], c[m, 2], "-", color="#d62728", lw=1.7, label=f"Present 2L-V: {p_end:.4f} ({err_pct:+.2f}%)")
     ax.axhline(0.695, color="k", ls=":", lw=1.3, label="Singh Fig. 4b target (0.695)")
@@ -466,13 +513,16 @@ def plot_fig4(ts: dict[str, np.ndarray]) -> None:
     plt.close(fig)
 
 
-def plot_fig5(ts: dict[str, np.ndarray]) -> None:
+def plot_fig5(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, str]]) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.5), dpi=180, constrained_layout=True)
     c = ts["m0800_2lv_a1.40"]
     m = c[:, 0] <= 1500.0
+    r14 = sw.get(("M0800_2LV_cwk025", 1.40), {})
+    cl_end = float(r14.get("CL_mean_Q4", np.mean(c[m, 1][-40:])))
+    p_end = float(r14.get("p748_mean_Q4", np.mean(c[m, 4][-40:])))
 
     ax = axes[0]
-    ax.plot(c[m, 0], c[m, 1], "-", color="#1f77b4", lw=1.7, label=f"Present 2L-V (settles to {np.mean(c[m,1][-40:]):.4f})")
+    ax.plot(c[m, 0], c[m, 1], "-", color="#1f77b4", lw=1.7, label=f"Present 2L-V (settles to {cl_end:.4f})")
     ax.axhline(0.264, color="k", ls=":", lw=1.3, label="Singh Fig. 5a (0.264)")
     ax.axhline(0.301, color="#2ca02c", ls="--", lw=1.1, label="McDevitt & Okuno Fig. 21 free-air $C_n$ (0.301)")
     ax.set_xlim(0, 1550)
@@ -484,7 +534,6 @@ def plot_fig5(ts: dict[str, np.ndarray]) -> None:
     ax.legend(fontsize=8.0, loc="lower right")
 
     ax = axes[1]
-    p_end = float(np.mean(c[m, 4][-40:]))
     err_pct = 100.0 * (p_end - 1.100) / 1.100
     ax.plot(c[m, 0], c[m, 4], "-", color="#d62728", lw=1.7, label=f"Present 2L-V: {p_end:.4f} ({err_pct:+.2f}%)")
     ax.axhline(1.100, color="k", ls=":", lw=1.3, label="Singh Fig. 5b target (1.100)")
@@ -501,7 +550,7 @@ def plot_fig5(ts: dict[str, np.ndarray]) -> None:
     plt.close(fig)
 
 
-def plot_fig6(ts: dict[str, np.ndarray]) -> None:
+def plot_fig6(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, str]]) -> None:
     fig, axes = plt.subplots(2, 2, figsize=(13.0, 8.6), dpi=180, constrained_layout=True)
 
     c29 = ts["m0775_2lv_a2.90"]
@@ -509,10 +558,20 @@ def plot_fig6(ts: dict[str, np.ndarray]) -> None:
     c30_sg = ts["m0775_1lsg_a3.00"]
     c35 = ts["m0775_2lv_a3.50"]
 
+    r29 = sw.get(("M0775_2LV_cwk025", 2.90), {})
+    r31 = sw.get(("M0775_2LV_cwk025", 3.10), {})
+    r35 = sw.get(("M0775_2LV_cwk025", 3.50), {})
+    dcl29 = float(r29.get("dCL_Q4_ptp", 0.0012))
+    p524_29 = float(r29.get("p524_mean_Q4", 0.7176))
+    dcl31 = float(r31.get("dCL_Q4_ptp", 0.0209))
+    dp524_31 = float(r31.get("dp524_Q4_ptp", 0.0245))
+    dcl35 = float(r35.get("dCL_Q4_ptp", 0.0989))
+    p630_35 = float(r35.get("p630_mean_Q4", np.mean(c35[-60:, 3])))
+
     # (a) Fig. 6a: CL onset (both Singh 2.9 deg and exact onset 3.1 deg 2L-V / 3.0 deg 1L-SG)
     ax = axes[0, 0]
-    ax.plot(c29[c29[:, 0] <= 1500, 0], c29[c29[:, 0] <= 1500, 1], "--", color="#1f77b4", lw=1.4, label=r"$\alpha = 2.9^\circ$ (2L-V pre-onset, $\Delta C_L = 0.0012$)")
-    ax.plot(c31[c31[:, 0] <= 1500, 0], c31[c31[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=r"$\alpha = 3.1^\circ$ Exact Onset (2L-V, $\Delta C_L = 0.0209$)")
+    ax.plot(c29[c29[:, 0] <= 1500, 0], c29[c29[:, 0] <= 1500, 1], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 2.9^\circ$ (2L-V pre-onset, $\Delta C_L = {dcl29:.4f}$)")
+    ax.plot(c31[c31[:, 0] <= 1500, 0], c31[c31[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 3.1^\circ$ Exact Onset (2L-V, $\Delta C_L = {dcl31:.4f}$)")
     ax.plot(c30_sg[c30_sg[:, 0] <= 1500, 0], c30_sg[c30_sg[:, 0] <= 1500, 1], "-.", color="#2ca02c", lw=1.2, label=r"$\alpha = 3.0^\circ$ Exact Onset (1L-SG)")
     ax.axhline(0.488, color="k", ls=":", lw=1.2, label=r"Singh Fig. 6a ($2.9^\circ$: $0.488 \pm 0.0012$)")
     ax.set_xlim(0, 1550)
@@ -524,8 +583,8 @@ def plot_fig6(ts: dict[str, np.ndarray]) -> None:
 
     # (b) Fig. 6b: p*(0.524) at 2.9 deg & 3.1 deg
     ax = axes[0, 1]
-    ax.plot(c29[c29[:, 0] <= 1500, 0], c29[c29[:, 0] <= 1500, 2], "--", color="#1f77b4", lw=1.4, label=r"$\alpha = 2.9^\circ$ (2L-V, $p^* \approx 0.718$)")
-    ax.plot(c31[c31[:, 0] <= 1500, 0], c31[c31[:, 0] <= 1500, 2], "-", color="#d62728", lw=1.6, label=r"$\alpha = 3.1^\circ$ Exact Onset (2L-V, $\Delta p^* = 0.0245$)")
+    ax.plot(c29[c29[:, 0] <= 1500, 0], c29[c29[:, 0] <= 1500, 2], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 2.9^\circ$ (2L-V, $p^* = {p524_29:.4f}$)")
+    ax.plot(c31[c31[:, 0] <= 1500, 0], c31[c31[:, 0] <= 1500, 2], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 3.1^\circ$ Exact Onset (2L-V, $\Delta p^* = {dp524_31:.4f}$)")
     ax.axhline(0.6015, color="k", ls=":", lw=1.2, label=r"Singh Fig. 6b ($0.6015 \pm 0.0015$)")
     ax.axhline(critical_pstar(0.775), color="#9467bd", ls="--", lw=0.9, alpha=0.7, label=f"Sonic $p^*$ = {critical_pstar(0.775):.3f}")
     ax.set_xlim(0, 1550)
@@ -537,7 +596,7 @@ def plot_fig6(ts: dict[str, np.ndarray]) -> None:
 
     # (c) Preprint-recovered Fig. 6c: alpha = 3.5 deg CL
     ax = axes[1, 0]
-    ax.plot(c35[c35[:, 0] <= 1500, 0], c35[c35[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=r"Present 2L-V ($\alpha = 3.5^\circ, \Delta C_L = 0.0989$)")
+    ax.plot(c35[c35[:, 0] <= 1500, 0], c35[c35[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=rf"Present 2L-V ($\alpha = 3.5^\circ, \Delta C_L = {dcl35:.4f}$)")
     ax.axhline(0.5590, color="k", ls=":", lw=1.2, label=r"Singh Preprint Fig. 6c ($0.5590 \pm 0.0015$)")
     ax.set_xlim(0, 1550)
     ax.set_xlabel("Work Units (WU)")
@@ -548,7 +607,7 @@ def plot_fig6(ts: dict[str, np.ndarray]) -> None:
 
     # (d) Preprint-recovered Fig. 6d: alpha = 3.5 deg p*(0.630)
     ax = axes[1, 1]
-    ax.plot(c35[c35[:, 0] <= 1500, 0], c35[c35[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=f"Present 2L-V (mean {np.mean(c35[-60:,3]):.4f})")
+    ax.plot(c35[c35[:, 0] <= 1500, 0], c35[c35[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=f"Present 2L-V (mean {p630_35:.4f})")
     ax.axhline(1.0305, color="k", ls=":", lw=1.2, label=r"Singh Preprint Fig. 6d ($1.0305 \pm 0.0015$)")
     ax.axhline(critical_pstar(0.775), color="#9467bd", ls="--", lw=0.9, alpha=0.7, label=f"Sonic $p^*$ = {critical_pstar(0.775):.3f} (subsonic post-shock)")
     ax.set_xlim(0, 1550)
@@ -562,7 +621,7 @@ def plot_fig6(ts: dict[str, np.ndarray]) -> None:
     plt.close(fig)
 
 
-def plot_fig7(ts: dict[str, np.ndarray]) -> None:
+def plot_fig7(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, str]]) -> None:
     fig, axes = plt.subplots(3, 2, figsize=(13.2, 11.8), dpi=180, constrained_layout=True)
 
     c16 = ts["m0800_2lv_a1.60"]
@@ -571,10 +630,28 @@ def plot_fig7(ts: dict[str, np.ndarray]) -> None:
     c22 = ts["m0800_2lv_a2.20"]
     c30 = ts["m0800_2lv_a3.00"]
 
+    r16 = sw.get(("M0800_2LV_cwk025", 1.60), {})
+    r20 = sw.get(("M0800_2LV_cwk025", 2.00), {})
+    r20_sg = sw.get(("M0800_1LSG_cwk025", 2.00), {})
+    r22 = sw.get(("M0800_2LV_cwk025", 2.20), {})
+    r30 = sw.get(("M0800_2LV_cwk025", 3.00), {})
+
+    cl16 = float(r16.get("CL_mean_Q4", 0.3349))
+    p630_16 = float(r16.get("p630_mean_Q4", 0.9484))
+    err16 = 100.0 * (p630_16 - 0.985) / 0.985
+    dcl22 = float(r22.get("dCL_Q4_ptp", 0.0081))
+    p630_22 = float(r22.get("p630_mean_Q4", 0.9354))
+    dp630_22 = float(r22.get("dp630_Q4_ptp", 0.0059))
+    dcl20 = float(r20.get("dCL_Q4_ptp", 0.0042))
+    p630_20 = float(r20.get("p630_mean_Q4", 0.9237))
+    dcl20_sg = float(r20_sg.get("dCL_Q4_ptp", 0.0080))
+    p630_30 = float(r30.get("p630_mean_Q4", 0.9940))
+    dp630_30 = float(r30.get("dp630_Q4_ptp", 0.0845))
+
     # (a) Fig. 7a: alpha = 1.6 deg vs exact onset 2.2 deg (2L-V) / 2.0 deg (1L-SG)
     ax = axes[0, 0]
-    ax.plot(c16[c16[:, 0] <= 1500, 0], c16[c16[:, 0] <= 1500, 1], "--", color="#1f77b4", lw=1.4, label=r"$\alpha = 1.6^\circ$ (2L-V steady, $C_L = 0.3349$)")
-    ax.plot(c22[c22[:, 0] <= 1500, 0], c22[c22[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=r"$\alpha = 2.2^\circ$ Exact Onset (2L-V, $\Delta C_L = 0.0081$)")
+    ax.plot(c16[c16[:, 0] <= 1500, 0], c16[c16[:, 0] <= 1500, 1], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 1.6^\circ$ (2L-V steady, $C_L = {cl16:.4f}$)")
+    ax.plot(c22[c22[:, 0] <= 1500, 0], c22[c22[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 2.2^\circ$ Exact Onset (2L-V, $\Delta C_L = {dcl22:.4f}$)")
     ax.axhline(0.2986, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7a ($1.6^\circ$: $0.2986 \pm 0.0005$)")
     ax.set_xlim(0, 1550)
     ax.set_xlabel("Work Units (WU)")
@@ -585,8 +662,8 @@ def plot_fig7(ts: dict[str, np.ndarray]) -> None:
 
     # (b) Fig. 7b: p*(0.630) at alpha = 1.6 deg ("Just after the foot of the shock") & 2.2 deg
     ax = axes[0, 1]
-    ax.plot(c16[c16[:, 0] <= 1500, 0], c16[c16[:, 0] <= 1500, 3], "--", color="#1f77b4", lw=1.4, label=r"$\alpha = 1.6^\circ$ ($p^*(0.63)=0.9484$, $-3.7\%$ vs Singh)")
-    ax.plot(c22[c22[:, 0] <= 1500, 0], c22[c22[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=r"$\alpha = 2.2^\circ$ Onset ($p^*(0.63)=0.9354 \pm 0.0059$)")
+    ax.plot(c16[c16[:, 0] <= 1500, 0], c16[c16[:, 0] <= 1500, 3], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 1.6^\circ$ ($p^*(0.63)={p630_16:.4f}$, ${err16:+.1f}\%$ vs Singh)")
+    ax.plot(c22[c22[:, 0] <= 1500, 0], c22[c22[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 2.2^\circ$ Onset ($\overline{{p^*}}={p630_22:.4f}, \Delta p^*={dp630_22:.4f}$)")
     ax.axhline(0.985, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7b ($0.985 \pm 0.001$)")
     ax.axhline(critical_pstar(0.800), color="#9467bd", ls="--", lw=0.9, alpha=0.75, label=f"Sonic $p^*$ = {critical_pstar(0.800):.3f}")
     ax.set_xlim(0, 1550)
@@ -598,8 +675,8 @@ def plot_fig7(ts: dict[str, np.ndarray]) -> None:
 
     # (c) Fig. 7c: alpha = 2.0 deg CL
     ax = axes[1, 0]
-    ax.plot(c20[c20[:, 0] <= 1500, 0], c20[c20[:, 0] <= 1500, 1], "-", color="#1f77b4", lw=1.5, label=r"Present 2L-V ($\alpha = 2.0^\circ$, incipient $\Delta C_L = 0.0042$)")
-    ax.plot(c20_sg[c20_sg[:, 0] <= 2500, 0], c20_sg[c20_sg[:, 0] <= 2500, 1], "-.", color="#2ca02c", lw=1.3, label=r"Present 1L-SG ($\alpha = 2.0^\circ$, $\Delta C_L = 0.0080$)")
+    ax.plot(c20[c20[:, 0] <= 2500, 0], c20[c20[:, 0] <= 2500, 1], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\alpha = 2.0^\circ, \Delta C_L = {dcl20:.4f}$)")
+    ax.plot(c20_sg[c20_sg[:, 0] <= 2500, 0], c20_sg[c20_sg[:, 0] <= 2500, 1], "-.", color="#2ca02c", lw=1.3, label=rf"Present 1L-SG ($\alpha = 2.0^\circ, \Delta C_L = {dcl20_sg:.4f}$)")
     ax.axhline(0.3638, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7c ($0.3638 \pm 0.0007$)")
     ax.set_xlim(0, 2500)
     ax.set_xlabel("Work Units (WU)")
@@ -610,7 +687,7 @@ def plot_fig7(ts: dict[str, np.ndarray]) -> None:
 
     # (d) Fig. 7d: alpha = 2.0 deg p*(0.630)
     ax = axes[1, 1]
-    ax.plot(c20[c20[:, 0] <= 1500, 0], c20[c20[:, 0] <= 1500, 3], "-", color="#1f77b4", lw=1.5, label=r"Present 2L-V ($\overline{p^*} = 0.9237$)")
+    ax.plot(c20[c20[:, 0] <= 2500, 0], c20[c20[:, 0] <= 2500, 3], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\overline{{p^*}} = {p630_20:.4f}$)")
     ax.plot(c20_sg[c20_sg[:, 0] <= 2500, 0], c20_sg[c20_sg[:, 0] <= 2500, 3], "-.", color="#2ca02c", lw=1.3, label="Present 1L-SG")
     ax.axhline(1.0965, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7d ($1.0965 \pm 0.0005$)")
     ax.axhline(critical_pstar(0.800), color="#9467bd", ls="--", lw=0.9, alpha=0.75, label=f"Sonic $p^*$ = {critical_pstar(0.800):.3f}")
@@ -623,7 +700,7 @@ def plot_fig7(ts: dict[str, np.ndarray]) -> None:
 
     # (e) Fig. 7e: alpha = 3.0 deg p*(0.630)
     ax = axes[2, 0]
-    ax.plot(c30[c30[:, 0] <= 1500, 0], c30[c30[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=r"Present 2L-V ($\overline{p^*} = 0.9940, \Delta p^* = 0.0845$)")
+    ax.plot(c30[c30[:, 0] <= 1500, 0], c30[c30[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=rf"Present 2L-V ($\overline{{p^*}} = {p630_30:.4f}, \Delta p^* = {dp630_30:.4f}$)")
     ax.axhline(1.1575, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7e ($1.1575 \pm 0.001$)")
     ax.axhline(critical_pstar(0.800), color="#9467bd", ls="--", lw=0.9, alpha=0.75, label=f"Sonic $p^*$ = {critical_pstar(0.800):.3f}")
     ax.set_xlim(0, 1550)
@@ -663,10 +740,13 @@ def plot_fig8() -> None:
     b_rows = read_csv_rows(EXP_DIR / "buffet_onset_boundary.csv")
     b_2lv = sorted([r for r in b_rows if "2LV" in r["series"]], key=lambda r: float(r["mach"]))
     b_1lsg = sorted([r for r in b_rows if "1LSG" in r["series"]], key=lambda r: float(r["mach"]))
-    # Include M=0.725 1L-SG (4.8 deg, CL_pre=0.6698) from pilot
-    m_1lsg = [0.725] + [float(r["mach"]) for r in b_1lsg]
-    a_1lsg = [4.8] + [float(r["alpha_onset_deg"]) for r in b_1lsg]
-    cl_1lsg = [0.6698] + [float(r["CL_critical_pre"]) for r in b_1lsg]
+    has_725_sg = any(abs(float(r["mach"]) - 0.725) < 1e-6 for r in b_1lsg)
+    prefix_m = [] if has_725_sg else [0.725]
+    prefix_a = [] if has_725_sg else [4.8]
+    prefix_cl = [] if has_725_sg else [0.6698]
+    m_1lsg = prefix_m + [float(r["mach"]) for r in b_1lsg]
+    a_1lsg = prefix_a + [float(r["alpha_onset_deg"]) for r in b_1lsg]
+    cl_1lsg = prefix_cl + [float(r["CL_critical_pre"]) for r in b_1lsg]
 
     m_2lv = [float(r["mach"]) for r in b_2lv]
     a_2lv = [float(r["alpha_onset_deg"]) for r in b_2lv]
@@ -866,28 +946,39 @@ def plot_operator_and_mechanism_audit() -> None:
 
 
 def main() -> None:
+    global FIG_DIR, RUNS_DIR
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fig-dir", type=Path, default=FIG_DIR)
+    parser.add_argument("--runs-dir", type=Path, default=RUNS_DIR)
+    args = parser.parse_args()
+
+    FIG_DIR = args.fig_dir
+    RUNS_DIR = args.runs_dir
     FIG_DIR.mkdir(parents=True, exist_ok=True)
+
     ts = load_or_cache_timeseries()
     phases = load_or_cache_surface_phases()
+    nearfield = load_or_cache_nearfield()
+    sw = load_sweep_lookup()
 
-    plot_fig1(ts)
-    print("Saved figures/fig1_m0725_preonset_steady.png")
-    plot_fig2(ts)
-    print("Saved figures/fig2_m0725_buffet_onset.png")
-    plot_fig3(ts, phases)
-    print("Saved figures/fig3_m0725_postonset_buffet.png")
-    plot_fig4(ts)
-    print("Saved figures/fig4_m0775_preonset_steady.png")
-    plot_fig5(ts)
-    print("Saved figures/fig5_m0800_preonset_steady.png")
-    plot_fig6(ts)
-    print("Saved figures/fig6_m0775_buffet_onset.png")
-    plot_fig7(ts)
-    print("Saved figures/fig7_m0800_buffet_onset.png")
+    plot_fig1(ts, sw)
+    print(f"Saved {FIG_DIR / 'fig1_m0725_preonset_steady.png'}")
+    plot_fig2(ts, sw)
+    print(f"Saved {FIG_DIR / 'fig2_m0725_buffet_onset.png'}")
+    plot_fig3(ts, phases, nearfield, sw)
+    print(f"Saved {FIG_DIR / 'fig3_m0725_postonset_buffet.png'}")
+    plot_fig4(ts, sw)
+    print(f"Saved {FIG_DIR / 'fig4_m0775_preonset_steady.png'}")
+    plot_fig5(ts, sw)
+    print(f"Saved {FIG_DIR / 'fig5_m0800_preonset_steady.png'}")
+    plot_fig6(ts, sw)
+    print(f"Saved {FIG_DIR / 'fig6_m0775_buffet_onset.png'}")
+    plot_fig7(ts, sw)
+    print(f"Saved {FIG_DIR / 'fig7_m0800_buffet_onset.png'}")
     plot_fig8()
-    print("Saved figures/fig8_buffet_onset_boundary.png")
+    print(f"Saved {FIG_DIR / 'fig8_buffet_onset_boundary.png'}")
     plot_operator_and_mechanism_audit()
-    print("Saved figures/phase3_operator_and_mechanism_audit.png")
+    print(f"Saved {FIG_DIR / 'phase3_operator_and_mechanism_audit.png'}")
 
 
 if __name__ == "__main__":

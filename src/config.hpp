@@ -64,6 +64,7 @@ struct Config {
     double mg_coarse_cfl = 0.0;    // optional coarse-level CFL override (0 = inherit fine cfl)
     double mg_prolong_relax = 1.0; // prolongation correction relaxation factor in (0, 1]
     double mg_max_rel_change = 0.0;// optional max relative rho/p change per coarse/prolong step (0 = off)
+    bool mg_rel_guard_fine = false;// if true, also apply mg_max_rel_change on fine-grid RK stages (default false)
     bool fmg = true;               // Full Multigrid startup (auto-disabled if restart_file set)
     int fmg_cycles = 15;           // MG cycles per FMG level during startup
 

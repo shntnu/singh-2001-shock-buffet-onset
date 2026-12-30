@@ -128,6 +128,11 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
         apply_boundary_conditions(mg.grids[0], cfg, mg.levels[0], 0.0);
     }
 
+    for (int l = 0; l < mg.n_levels; ++l) {
+        mg.levels[l].rel_clips = 0;
+        mg.levels[l].prolong_clips = 0;
+    }
+
     // Open history CSV
     std::ofstream hist(out_dir / "history.csv");
     if (!hist) throw std::runtime_error("Cannot open history.csv in " + out_dir_str);
@@ -221,13 +226,24 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
         write_field_binary((out_dir / "field.bin").string(), mg.grids[0], mg.levels[0]);
     }
 
+    long long rel_clips_fine = mg.levels[0].rel_clips;
+    long long rel_clips_coarse = 0;
+    long long rel_clips_prolong = 0;
+    for (int l = 0; l < mg.n_levels; ++l) {
+        if (l > 0) rel_clips_coarse += mg.levels[l].rel_clips;
+        rel_clips_prolong += mg.levels[l].prolong_clips;
+    }
+
     auto t1 = std::chrono::steady_clock::now();
     double elapsed = std::chrono::duration<double>(t1 - t0).count();
     std::cout << "Done in " << std::fixed << std::setprecision(2) << elapsed << " s"
               << " | cycles=" << mg.total_cycles << " wu=" << mg.total_wu
               << " | log10(R/R0)=" << std::setprecision(3) << final_log_drop
               << " | CL=" << std::setprecision(6) << last_forces.CL
-              << " CD=" << last_forces.CD << "\n";
+              << " CD=" << last_forces.CD
+              << " | rel_clips_fine=" << rel_clips_fine
+              << " rel_clips_coarse=" << rel_clips_coarse
+              << " rel_clips_prolong=" << rel_clips_prolong << "\n";
 }
 
 } // namespace

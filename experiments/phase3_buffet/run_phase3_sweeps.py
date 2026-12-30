@@ -87,8 +87,8 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "group": "primary_2LV_cwk025",
         "mach": 0.725,
         "r_far": 15.0,
-        "alphas": [3.5, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0, 5.2, 5.4],
-        "max_cycles": 1400,  # 2100 WU (covers Singh Figs. 1-3 0..2000 WU)
+        "alphas": [3.5, 3.7, 3.9, 4.1, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5.0, 5.2, 5.4],
+        "max_cycles": 1800,  # 2700 WU (covers Singh Figs. 1-3 0..2000 WU + >=2 full settled periods)
         "flags": dict(PRIMARY_2LV_FLAGS),
     },
     {
@@ -97,7 +97,7 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "mach": 0.775,
         "r_far": 15.0,
         "alphas": [2.2, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0, 3.1, 3.2, 3.3, 3.4, 3.5],
-        "max_cycles": 1100,  # 1650 WU (covers Singh Figs. 4, 6a-d 0..1500 WU)
+        "max_cycles": 1600,  # 2400 WU (covers Singh Figs. 4, 6a-d 0..1500 WU + >=2 full settled periods)
         "flags": dict(PRIMARY_2LV_FLAGS),
     },
     {
@@ -106,7 +106,7 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "mach": 0.800,
         "r_far": 15.0,
         "alphas": [1.0, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 3.0],
-        "max_cycles": 1100,  # 1650 WU (covers Singh Figs. 5, 7a-e 0..1500 WU)
+        "max_cycles": 1600,  # 2400 WU baseline (extended to 9000 WU in WP2 long-horizon sweep)
         "flags": dict(PRIMARY_2LV_FLAGS),
     },
     {
@@ -115,7 +115,7 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "mach": 0.700,
         "r_far": 15.0,
         "alphas": [4.5, 5.0, 5.2, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6.0, 6.2],
-        "max_cycles": 1100,
+        "max_cycles": 1600,
         "flags": dict(PRIMARY_2LV_FLAGS),
     },
     {
@@ -124,17 +124,32 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "mach": 0.750,
         "r_far": 15.0,
         "alphas": [3.0, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1, 4.2],
-        "max_cycles": 1100,
+        "max_cycles": 1600,
         "flags": dict(PRIMARY_2LV_FLAGS),
     },
-    # Single-grid 1L-SG cross-checks on M = 0.775 and M = 0.800 (M = 0.725 already in pilot + audit)
+    # Single-grid 1L-SG cross-checks on M = 0.725, 0.775, and 0.800
+    {
+        "series": "M0725_1LSG_cwk025",
+        "group": "crosscheck_1LSG_cwk025",
+        "mach": 0.725,
+        "r_far": 15.0,
+        "alphas": [4.5, 4.7, 4.8, 5.0, 5.4],
+        "max_cycles": 4000,
+        "restart_rel": "mach_sweeps/M0725_2LV_cwk025/alpha_4.40/restart.sav",
+        "flags": {
+            "bl_cwk": 0.25,
+            "bl_peak_interp": "true",
+            "mg_levels": 1,
+            "fmg": "false",
+        },
+    },
     {
         "series": "M0775_1LSG_cwk025",
         "group": "crosscheck_1LSG_cwk025",
         "mach": 0.775,
         "r_far": 15.0,
         "alphas": [2.5, 2.7, 2.8, 2.9, 3.0, 3.1, 3.2, 3.3, 3.5],
-        "max_cycles": 2500,
+        "max_cycles": 4000,
         "restart_rel": "mach_sweeps/M0775_2LV_cwk025/alpha_2.20/restart.sav",
         "flags": {
             "bl_cwk": 0.25,
@@ -149,7 +164,7 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "mach": 0.800,
         "r_far": 15.0,
         "alphas": [1.2, 1.4, 1.6, 1.8, 2.0, 2.1, 2.2, 2.3, 3.0],
-        "max_cycles": 2500,
+        "max_cycles": 4000,
         "restart_rel": "mach_sweeps/M0800_2LV_cwk025/alpha_1.00/restart.sav",
         "flags": {
             "bl_cwk": 0.25,
@@ -334,6 +349,114 @@ def estimate_dominant_period_wu(wu: np.ndarray, sig: np.ndarray) -> float:
     idx = int(np.argmax(spec[mask]))
     f_peak = float(freqs[mask][idx])
     return round(1.0 / f_peak, 2) if f_peak > 0.0 else 0.0
+
+
+def compute_cycle_locked_stats(
+    wu: np.ndarray,
+    cl: np.ndarray,
+    cd: np.ndarray | None = None,
+    p5: np.ndarray | None = None,
+    p6: np.ndarray | None = None,
+    p7: np.ndarray | None = None,
+) -> dict[str, Any]:
+    """Compute post-onset means and ptp amplitudes over the last k >= 2 complete oscillation periods.
+
+    Detects upward mid-level crossings in the settled tail (validated by positive/negative excursion
+    bounds and FFT period estimate) and integrates over an exact integer number of complete cycles
+    via trapezoidal rule, falling back to the final 25% window (Q4) only for steady/aperiodic runs.
+    """
+    n = len(cl)
+    q3 = slice(n // 2, 3 * n // 4)
+    q4 = slice(3 * n // 4, n)
+    d_q3 = float(np.ptp(cl[q3])) if n >= 8 else float(np.ptp(cl))
+    d_q4 = float(np.ptp(cl[q4])) if n >= 8 else float(np.ptp(cl))
+
+    seg_start = n // 4 if n >= 2400 else n // 5
+    wu_seg = wu[seg_start:]
+    cl_seg = cl[seg_start:]
+    t_fft = estimate_dominant_period_wu(wu_seg, cl_seg) if d_q4 >= 2e-4 else 0.0
+
+    i0, i1, k_periods = q4.start, n - 1, 0
+    if n >= 32 and d_q4 >= 4.0e-4 and d_q4 >= 0.45 * max(d_q3, 1e-12):
+        half_cl = cl[n // 2 :]
+        c_mid = 0.5 * (float(np.max(half_cl)) + float(np.min(half_cl)))
+        amp_ref = max(float(np.ptp(half_cl)), d_q4)
+        y = cl_seg - c_mid
+        min_gap_wu = max(25.0, 0.55 * t_fft) if t_fft > 0.0 else 25.0
+
+        raw_cross = np.where((y[:-1] <= 0.0) & (y[1:] > 0.0))[0]
+        accepted: list[int] = []
+        for idx_c in raw_cross:
+            c_pos = int(idx_c)
+            if not accepted:
+                accepted.append(c_pos)
+            else:
+                prev = accepted[-1]
+                if (wu_seg[c_pos] - wu_seg[prev]) >= min_gap_wu:
+                    y_span = y[prev : c_pos + 2]
+                    if float(np.max(y_span)) >= 0.18 * amp_ref and float(np.min(y_span)) <= -0.18 * amp_ref:
+                        accepted.append(c_pos)
+
+        m_tot = len(accepted) - 1
+        if m_tot >= 2:
+            half2_cross = [c for c in accepted if (seg_start + c) >= (n // 2)]
+            if len(half2_cross) - 1 >= 2:
+                k_periods = len(half2_cross) - 1
+                i0 = seg_start + half2_cross[0]
+                i1 = seg_start + half2_cross[-1]
+            else:
+                k_periods = 2
+                i0 = seg_start + accepted[-3]
+                i1 = seg_start + accepted[-1]
+        elif m_tot == 1:
+            k_periods = 1
+            i0 = seg_start + accepted[0]
+            i1 = seg_start + accepted[1]
+
+    def eval_mean_ptp(arr: np.ndarray | None) -> tuple[float, float]:
+        if arr is None:
+            return math.nan, math.nan
+        if k_periods >= 1 and i1 > i0 and float(wu[i1] - wu[i0]) > 0.0:
+            sub = arr[i0 : i1 + 1]
+            w_sub = wu[i0 : i1 + 1]
+            mean_v = float(np.trapezoid(sub, w_sub) / (w_sub[-1] - w_sub[0]))
+            ptp_v = float(np.ptp(sub))
+            return mean_v, ptp_v
+        sub = arr[q4]
+        return float(np.mean(sub)), float(np.ptp(sub))
+
+    cl_mean, dcl_ptp = eval_mean_ptp(cl)
+    cd_mean, _ = eval_mean_ptp(cd)
+    p5_mean, dp5_ptp = eval_mean_ptp(p5)
+    p6_mean, dp6_ptp = eval_mean_ptp(p6)
+    p7_mean, dp7_ptp = eval_mean_ptp(p7)
+
+    win_slice = slice(i0, i1 + 1) if (k_periods >= 1 and i1 > i0) else q4
+    period_wu = (
+        round(float(wu[i1] - wu[i0]) / k_periods, 2)
+        if (k_periods >= 1 and i1 > i0)
+        else (t_fft if d_q4 >= 2e-4 else 0.0)
+    )
+
+    return {
+        "CL_mean": cl_mean,
+        "CL_min": float(np.min(cl[win_slice])),
+        "CL_max": float(np.max(cl[win_slice])),
+        "CD_mean": cd_mean,
+        "dCL_Q3_ptp": d_q3,
+        "dCL_Q4_raw_ptp": d_q4,
+        "dCL_ptp": dcl_ptp,
+        "p524_mean": p5_mean,
+        "dp524_ptp": dp5_ptp,
+        "p630_mean": p6_mean,
+        "dp630_ptp": dp6_ptp,
+        "p748_mean": p7_mean,
+        "dp748_ptp": dp7_ptp,
+        "period_wu": period_wu,
+        "n_periods_win": k_periods,
+        "win_wu_start": round(float(wu[win_slice.start]), 2),
+        "win_wu_end": round(float(wu[win_slice.stop - 1]), 2),
+    }
 
 
 def extract_surface_shock_and_sep(surface_csv: Path, mach: float, gamma: float = 1.4) -> dict[str, float]:
@@ -587,6 +710,7 @@ def summarize_series_list(specs: list[dict[str, Any]], sub_stage: str) -> list[d
                         "p748_mean_Q4": "",
                         "dp748_Q4_ptp": "",
                         "period_wu": "",
+                        "n_periods_win": 0,
                         "xs_sonic_end": "",
                         "xs_grad_end": "",
                         "sep_frac_end": "",
@@ -595,25 +719,25 @@ def summarize_series_list(specs: list[dict[str, Any]], sub_stage: str) -> list[d
                 )
                 continue
 
-            q3 = slice(n // 2, 3 * n // 4)
-            q4 = slice(3 * n // 4, n)
-            half2 = slice(n // 2, n)
-            d_q3 = float(np.ptp(cl[q3]))
-            d_q4 = float(np.ptp(cl[q4]))
+            stats = compute_cycle_locked_stats(wu, cl, cd=cd, p5=p5, p6=p6, p7=p7)
+            d_q3 = float(stats["dCL_Q3_ptp"])
+            d_q4_raw = float(stats["dCL_Q4_raw_ptp"])
+            d_win = float(stats["dCL_ptp"])
+            k_per = int(stats["n_periods_win"])
             log_res_end = float(h[-1, 3])
+
             # Undamped buffet onset threshold:
             # Must not be a deeply converged steady state (log10_res_end > -2.0) and must not be a rapidly
-            # decaying step-jump ringdown (d_q4 >= 0.45 * d_q3), with sustained amplitude >= 1e-3 (or >= 5e-3).
-            if log_res_end > -2.0 and d_q4 >= 0.45 * max(d_q3, 1e-12) and (
-                d_q4 >= 5.0e-3 or (d_q4 >= 1.0e-3 and d_q4 >= 0.75 * max(d_q3, 1e-12))
+            # decaying step-jump ringdown (d_q4_raw >= 0.45 * d_q3), with sustained integer-period amplitude.
+            if log_res_end > -2.0 and d_q4_raw >= 0.45 * max(d_q3, 1e-12) and (
+                d_win >= 5.0e-3 or (d_win >= 1.0e-3 and k_per >= 1 and d_q4_raw >= 0.75 * max(d_q3, 1e-12))
             ):
                 status = "buffet"
-            elif d_q4 >= 3.0e-5:
+            elif d_win >= 3.0e-5:
                 status = "marginal_wiggles"
             else:
                 status = "steady"
 
-            period = estimate_dominant_period_wu(wu[half2], cl[half2]) if d_q4 >= 2e-4 else 0.0
             sinfo = extract_surface_shock_and_sep(sp, mach)
 
             rows.append(
@@ -625,19 +749,20 @@ def summarize_series_list(specs: list[dict[str, Any]], sub_stage: str) -> list[d
                     "cycles": n,
                     "wu_end": round(float(wu[-1]), 2),
                     "status": status,
-                    "CL_mean_Q4": round(float(np.mean(cl[q4])), 6),
-                    "CL_min_Q4": round(float(np.min(cl[q4])), 6),
-                    "CL_max_Q4": round(float(np.max(cl[q4])), 6),
-                    "CD_mean_Q4": round(float(np.mean(cd[q4])), 6),
+                    "CL_mean_Q4": round(float(stats["CL_mean"]), 6),
+                    "CL_min_Q4": round(float(stats["CL_min"]), 6),
+                    "CL_max_Q4": round(float(stats["CL_max"]), 6),
+                    "CD_mean_Q4": round(float(stats["CD_mean"]), 6),
                     "dCL_Q3_ptp": f"{d_q3:.3e}",
-                    "dCL_Q4_ptp": f"{d_q4:.3e}",
-                    "p524_mean_Q4": round(float(np.mean(p5[q4])), 6),
-                    "dp524_Q4_ptp": f"{float(np.ptp(p5[q4])):.3e}",
-                    "p630_mean_Q4": round(float(np.mean(p6[q4])), 6),
-                    "dp630_Q4_ptp": f"{float(np.ptp(p6[q4])):.3e}",
-                    "p748_mean_Q4": round(float(np.mean(p7[q4])), 6),
-                    "dp748_Q4_ptp": f"{float(np.ptp(p7[q4])):.3e}",
-                    "period_wu": period,
+                    "dCL_Q4_ptp": f"{d_win:.3e}",
+                    "p524_mean_Q4": round(float(stats["p524_mean"]), 6),
+                    "dp524_Q4_ptp": f"{float(stats['dp524_ptp']):.3e}",
+                    "p630_mean_Q4": round(float(stats["p630_mean"]), 6),
+                    "dp630_Q4_ptp": f"{float(stats['dp630_ptp']):.3e}",
+                    "p748_mean_Q4": round(float(stats["p748_mean"]), 6),
+                    "dp748_Q4_ptp": f"{float(stats['dp748_ptp']):.3e}",
+                    "period_wu": stats["period_wu"],
+                    "n_periods_win": k_per,
                     "xs_sonic_end": sinfo["xs_sonic"],
                     "xs_grad_end": sinfo["xs_grad"],
                     "sep_frac_end": sinfo["sep_frac"],
@@ -659,8 +784,16 @@ def export_all_summaries() -> None:
 
         # Extract onset boundary table across Mach numbers (transition to sustained high-alpha buffet branch)
         boundary_rows = []
-        for ser in ["M0700_2LV_cwk025", "M0725_2LV_cwk025", "M0750_2LV_cwk025", "M0775_2LV_cwk025", "M0800_2LV_cwk025",
-                    "M0775_1LSG_cwk025", "M0800_1LSG_cwk025"]:
+        for ser in [
+            "M0700_2LV_cwk025",
+            "M0725_2LV_cwk025",
+            "M0750_2LV_cwk025",
+            "M0775_2LV_cwk025",
+            "M0800_2LV_cwk025",
+            "M0725_1LSG_cwk025",
+            "M0775_1LSG_cwk025",
+            "M0800_1LSG_cwk025",
+        ]:
             sub = [r for r in mach_rows if r["series"] == ser and r["status"] != "diverged"]
             if not sub:
                 continue
