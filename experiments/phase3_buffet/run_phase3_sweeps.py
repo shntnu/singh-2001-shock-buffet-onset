@@ -163,7 +163,7 @@ MACH_SWEEPS: list[dict[str, Any]] = [
         "group": "crosscheck_1LSG_cwk025",
         "mach": 0.800,
         "r_far": 15.0,
-        "alphas": [1.2, 1.4, 1.6, 1.8, 2.0, 2.1, 2.2, 2.3, 3.0],
+        "alphas": [1.2, 1.4, 1.6, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 3.0],
         "max_cycles": 4000,
         "restart_rel": "mach_sweeps/M0800_2LV_cwk025/alpha_1.00/restart.sav",
         "flags": {
@@ -366,8 +366,10 @@ def compute_cycle_locked_stats(
     via trapezoidal rule, falling back to the final 25% window (Q4) only for steady/aperiodic runs.
     """
     n = len(cl)
+    q2 = slice(n // 4, n // 2)
     q3 = slice(n // 2, 3 * n // 4)
     q4 = slice(3 * n // 4, n)
+    d_q2 = float(np.ptp(cl[q2])) if n >= 8 else float(np.ptp(cl))
     d_q3 = float(np.ptp(cl[q3])) if n >= 8 else float(np.ptp(cl))
     d_q4 = float(np.ptp(cl[q4])) if n >= 8 else float(np.ptp(cl))
 
@@ -398,17 +400,21 @@ def compute_cycle_locked_stats(
                         accepted.append(c_pos)
 
         m_tot = len(accepted) - 1
-        if m_tot >= 2:
-            half2_cross = [c for c in accepted if (seg_start + c) >= (n // 2)]
-            if len(half2_cross) - 1 >= 2:
-                k_periods = len(half2_cross) - 1
-                i0 = seg_start + half2_cross[0]
-                i1 = seg_start + half2_cross[-1]
-            else:
-                k_periods = 2
-                i0 = seg_start + accepted[-3]
-                i1 = seg_start + accepted[-1]
-        elif m_tot == 1:
+        half2_cross = [c for c in accepted if (seg_start + c) >= (n // 2)]
+        q2_settled = d_q2 <= 2.0 * max(d_q4, 1e-12)
+        if len(half2_cross) - 1 >= 2:
+            k_periods = len(half2_cross) - 1
+            i0 = seg_start + half2_cross[0]
+            i1 = seg_start + half2_cross[-1]
+        elif m_tot >= 2 and q2_settled:
+            k_periods = 2
+            i0 = seg_start + accepted[-3]
+            i1 = seg_start + accepted[-1]
+        elif len(half2_cross) - 1 == 1:
+            k_periods = 1
+            i0 = seg_start + half2_cross[0]
+            i1 = seg_start + half2_cross[1]
+        elif m_tot == 1 and q2_settled:
             k_periods = 1
             i0 = seg_start + accepted[0]
             i1 = seg_start + accepted[1]

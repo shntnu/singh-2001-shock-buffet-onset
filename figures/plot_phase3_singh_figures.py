@@ -79,10 +79,11 @@ TIMESERIES_KEYS: list[tuple[str, str, int]] = [
     ("m0775_1lsg_a3.00", "mach_sweeps/M0775_1LSG_cwk025/alpha_3.00/history.csv", 8),
     ("m0800_2lv_a1.40", "mach_sweeps/M0800_2LV_cwk025/alpha_1.40/history.csv", 3),
     ("m0800_2lv_a1.60", "mach_sweeps/M0800_2LV_cwk025/alpha_1.60/history.csv", 3),
-    ("m0800_2lv_a2.00", "mach_sweeps/M0800_2LV_cwk025/alpha_2.00/history.csv", 3),
-    ("m0800_2lv_a2.20", "mach_sweeps/M0800_2LV_cwk025/alpha_2.20/history.csv", 3),
+    ("m0800_2lv_a2.00", "mach_sweeps/M0800_2LV_cwk025/alpha_2.00/history.csv", 10),
+    ("m0800_2lv_a2.20", "mach_sweeps/M0800_2LV_cwk025/alpha_2.20/history.csv", 10),
+    ("m0800_2lv_a2.30", "mach_sweeps/M0800_2LV_cwk025/alpha_2.30/history.csv", 10),
     ("m0800_2lv_a3.00", "mach_sweeps/M0800_2LV_cwk025/alpha_3.00/history.csv", 3),
-    ("m0800_1lsg_a2.00", "mach_sweeps/M0800_1LSG_cwk025/alpha_2.00/history.csv", 8),
+    ("m0800_1lsg_a2.00", "mach_sweeps/M0800_1LSG_cwk025/alpha_2.00/history.csv", 15),
 ]
 
 
@@ -628,89 +629,93 @@ def plot_fig7(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, s
     c20 = ts["m0800_2lv_a2.00"]
     c20_sg = ts["m0800_1lsg_a2.00"]
     c22 = ts["m0800_2lv_a2.20"]
+    c23 = ts.get("m0800_2lv_a2.30", c22)
     c30 = ts["m0800_2lv_a3.00"]
 
     r16 = sw.get(("M0800_2LV_cwk025", 1.60), {})
     r20 = sw.get(("M0800_2LV_cwk025", 2.00), {})
     r20_sg = sw.get(("M0800_1LSG_cwk025", 2.00), {})
     r22 = sw.get(("M0800_2LV_cwk025", 2.20), {})
+    r23 = sw.get(("M0800_2LV_cwk025", 2.30), {})
     r30 = sw.get(("M0800_2LV_cwk025", 3.00), {})
 
-    cl16 = float(r16.get("CL_mean_Q4", 0.3349))
-    p630_16 = float(r16.get("p630_mean_Q4", 0.9484))
+    cl16 = float(r16.get("CL_mean_Q4", 0.3350))
+    p630_16 = float(r16.get("p630_mean_Q4", 0.9482))
     err16 = 100.0 * (p630_16 - 0.985) / 0.985
-    dcl22 = float(r22.get("dCL_Q4_ptp", 0.0081))
-    p630_22 = float(r22.get("p630_mean_Q4", 0.9354))
-    dp630_22 = float(r22.get("dp630_Q4_ptp", 0.0059))
-    dcl20 = float(r20.get("dCL_Q4_ptp", 0.0042))
-    p630_20 = float(r20.get("p630_mean_Q4", 0.9237))
-    dcl20_sg = float(r20_sg.get("dCL_Q4_ptp", 0.0080))
-    p630_30 = float(r30.get("p630_mean_Q4", 0.9940))
-    dp630_30 = float(r30.get("dp630_Q4_ptp", 0.0845))
+    dcl22 = float(r22.get("dCL_Q4_ptp", 2.61e-5))
+    dcl23 = float(r23.get("dCL_Q4_ptp", 0.0385))
+    p630_23 = float(r23.get("p630_mean_Q4", 0.9500))
+    dp630_23 = float(r23.get("dp630_Q4_ptp", 0.0484))
+    dcl20 = float(r20.get("dCL_Q4_ptp", 3.67e-5))
+    p630_20 = float(r20.get("p630_mean_Q4", 0.9243))
+    dcl20_sg = float(r20_sg.get("dCL_Q4_ptp", 1.22e-4))
+    p630_30 = float(r30.get("p630_mean_Q4", 1.0033))
+    dp630_30 = float(r30.get("dp630_Q4_ptp", 0.1022))
 
-    # (a) Fig. 7a: alpha = 1.6 deg vs exact onset 2.2 deg (2L-V) / 2.0 deg (1L-SG)
+    # (a) Fig. 7a: alpha = 1.6 deg vs pre-onset 2.2 deg & exact settled onset 2.3 deg (2L-V, 9000 WU)
     ax = axes[0, 0]
-    ax.plot(c16[c16[:, 0] <= 1500, 0], c16[c16[:, 0] <= 1500, 1], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 1.6^\circ$ (2L-V steady, $C_L = {cl16:.4f}$)")
-    ax.plot(c22[c22[:, 0] <= 1500, 0], c22[c22[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 2.2^\circ$ Exact Onset (2L-V, $\Delta C_L = {dcl22:.4f}$)")
+    ax.plot(c16[c16[:, 0] <= 2400, 0], c16[c16[:, 0] <= 2400, 1], "--", color="#1f77b4", lw=1.3, label=rf"$\alpha = 1.6^\circ$ (2L-V steady, $C_L = {cl16:.4f}$)")
+    ax.plot(c22[c22[:, 0] <= 4500, 0], c22[c22[:, 0] <= 4500, 1], "-.", color="#2ca02c", lw=1.3, label=rf"$\alpha = 2.2^\circ$ (2L-V pre-onset, $\Delta C_L \to {dcl22:.1e}$)")
+    ax.plot(c23[c23[:, 0] <= 4500, 0], c23[c23[:, 0] <= 4500, 1], "-", color="#d62728", lw=1.5, label=rf"$\alpha = 2.3^\circ$ Exact Onset (2L-V, $\Delta C_L = {dcl23:.4f}$)")
     ax.axhline(0.2986, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7a ($1.6^\circ$: $0.2986 \pm 0.0005$)")
-    ax.set_xlim(0, 1550)
+    ax.set_xlim(0, 4500)
     ax.set_xlabel("Work Units (WU)")
     ax.set_ylabel(r"Lift Coefficient $C_L$")
-    ax.set_title(r"(a) Fig. 7a: $M_\infty=0.800$ Lift History ($\alpha=1.6^\circ$ vs Computed Onset $2.2^\circ$)", fontsize=10.0)
+    ax.set_title(r"(a) Fig. 7a: $M_\infty=0.800$ Lift History ($\alpha=1.6^\circ, 2.2^\circ$ vs Settled Onset $2.3^\circ$)", fontsize=9.8)
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=7.6, loc="lower right")
+    ax.legend(fontsize=7.3, loc="lower right")
 
-    # (b) Fig. 7b: p*(0.630) at alpha = 1.6 deg ("Just after the foot of the shock") & 2.2 deg
+    # (b) Fig. 7b: p*(0.630) at alpha = 1.6 deg ("Just after the foot of the shock") & 2.3 deg
     ax = axes[0, 1]
-    ax.plot(c16[c16[:, 0] <= 1500, 0], c16[c16[:, 0] <= 1500, 3], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 1.6^\circ$ ($p^*(0.63)={p630_16:.4f}$, ${err16:+.1f}\%$ vs Singh)")
-    ax.plot(c22[c22[:, 0] <= 1500, 0], c22[c22[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 2.2^\circ$ Onset ($\overline{{p^*}}={p630_22:.4f}, \Delta p^*={dp630_22:.4f}$)")
+    ax.plot(c16[c16[:, 0] <= 2400, 0], c16[c16[:, 0] <= 2400, 3], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 1.6^\circ$ ($p^*(0.63)={p630_16:.4f}$, ${err16:+.1f}\%$ vs Singh)")
+    ax.plot(c23[c23[:, 0] <= 4500, 0], c23[c23[:, 0] <= 4500, 3], "-", color="#d62728", lw=1.5, label=rf"$\alpha = 2.3^\circ$ Onset ($\overline{{p^*}}={p630_23:.4f}, \Delta p^*={dp630_23:.4f}$)")
     ax.axhline(0.985, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7b ($0.985 \pm 0.001$)")
     ax.axhline(critical_pstar(0.800), color="#9467bd", ls="--", lw=0.9, alpha=0.75, label=f"Sonic $p^*$ = {critical_pstar(0.800):.3f}")
-    ax.set_xlim(0, 1550)
+    ax.set_xlim(0, 4500)
     ax.set_xlabel("Work Units (WU)")
     ax.set_ylabel(r"Local Pressure $p^*$ at $x/c = 0.630$")
-    ax.set_title(r"(b) Fig. 7b: Pressure at $x/c=0.630$ ('Just After the Foot of the Shock')", fontsize=10.0)
+    ax.set_title(r"(b) Fig. 7b: Pressure at $x/c=0.630$ ('Just After the Foot of the Shock')", fontsize=9.8)
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=7.5, loc="lower right")
+    ax.legend(fontsize=7.3, loc="lower right")
 
-    # (c) Fig. 7c: alpha = 2.0 deg CL
+    # (c) Fig. 7c: alpha = 2.0 deg CL (showing critical-slowing-down transient decaying over 9000 WU)
     ax = axes[1, 0]
-    ax.plot(c20[c20[:, 0] <= 2500, 0], c20[c20[:, 0] <= 2500, 1], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\alpha = 2.0^\circ, \Delta C_L = {dcl20:.4f}$)")
-    ax.plot(c20_sg[c20_sg[:, 0] <= 2500, 0], c20_sg[c20_sg[:, 0] <= 2500, 1], "-.", color="#2ca02c", lw=1.3, label=rf"Present 1L-SG ($\alpha = 2.0^\circ, \Delta C_L = {dcl20_sg:.4f}$)")
+    ax.plot(c20[c20[:, 0] <= 6000, 0], c20[c20[:, 0] <= 6000, 1], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\alpha = 2.0^\circ, \Delta C_L \to {dcl20:.1e}$ at 9k WU)")
+    ax.plot(c20_sg[c20_sg[:, 0] <= 6000, 0], c20_sg[c20_sg[:, 0] <= 6000, 1], "-.", color="#2ca02c", lw=1.3, label=rf"Present 1L-SG ($\alpha = 2.0^\circ, \Delta C_L \to {dcl20_sg:.1e}$ at 9k WU)")
     ax.axhline(0.3638, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7c ($0.3638 \pm 0.0007$)")
-    ax.set_xlim(0, 2500)
+    ax.set_xlim(0, 6000)
     ax.set_xlabel("Work Units (WU)")
     ax.set_ylabel(r"Lift Coefficient $C_L$")
-    ax.set_title(r"(c) Fig. 7c: Lift Oscillation History ($M_\infty = 0.800, \alpha = 2.0^\circ$)", fontsize=10.2)
+    ax.set_title(r"(c) Fig. 7c: $\alpha = 2.0^\circ$ Lift History (Bubble-Touch Ringdown Decays by 9000 WU)", fontsize=9.8)
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=7.6, loc="lower right")
+    ax.legend(fontsize=7.4, loc="lower right")
 
     # (d) Fig. 7d: alpha = 2.0 deg p*(0.630)
     ax = axes[1, 1]
-    ax.plot(c20[c20[:, 0] <= 2500, 0], c20[c20[:, 0] <= 2500, 3], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\overline{{p^*}} = {p630_20:.4f}$)")
-    ax.plot(c20_sg[c20_sg[:, 0] <= 2500, 0], c20_sg[c20_sg[:, 0] <= 2500, 3], "-.", color="#2ca02c", lw=1.3, label="Present 1L-SG")
+    ax.plot(c20[c20[:, 0] <= 6000, 0], c20[c20[:, 0] <= 6000, 3], "-", color="#1f77b4", lw=1.5, label=rf"Present 2L-V ($\overline{{p^*}} = {p630_20:.4f}$)")
+    ax.plot(c20_sg[c20_sg[:, 0] <= 6000, 0], c20_sg[c20_sg[:, 0] <= 6000, 3], "-.", color="#2ca02c", lw=1.3, label="Present 1L-SG")
     ax.axhline(1.0965, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7d ($1.0965 \pm 0.0005$)")
     ax.axhline(critical_pstar(0.800), color="#9467bd", ls="--", lw=0.9, alpha=0.75, label=f"Sonic $p^*$ = {critical_pstar(0.800):.3f}")
-    ax.set_xlim(0, 2500)
+    ax.set_xlim(0, 6000)
     ax.set_xlabel("Work Units (WU)")
     ax.set_ylabel(r"Local Pressure $p^*$ at $x/c = 0.630$")
-    ax.set_title(r"(d) Fig. 7d: Pressure Oscillation at $x/c = 0.630$ ($M_\infty = 0.800, \alpha = 2.0^\circ$)", fontsize=10.2)
+    ax.set_title(r"(d) Fig. 7d: Pressure at $x/c = 0.630$ ($M_\infty = 0.800, \alpha = 2.0^\circ$)", fontsize=10.0)
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=7.6, loc="center right")
+    ax.legend(fontsize=7.5, loc="center right")
 
     # (e) Fig. 7e: alpha = 3.0 deg p*(0.630)
     ax = axes[2, 0]
-    ax.plot(c30[c30[:, 0] <= 1500, 0], c30[c30[:, 0] <= 1500, 3], "-", color="#d62728", lw=1.6, label=rf"Present 2L-V ($\overline{{p^*}} = {p630_30:.4f}, \Delta p^* = {dp630_30:.4f}$)")
+    ax.plot(c30[c30[:, 0] <= 2400, 0], c30[c30[:, 0] <= 2400, 3], "-", color="#d62728", lw=1.6, label=rf"Present 2L-V ($\overline{{p^*}} = {p630_30:.4f}, \Delta p^* = {dp630_30:.4f}$)")
     ax.axhline(1.1575, color="k", ls=":", lw=1.2, label=r"Singh Fig. 7e ($1.1575 \pm 0.001$)")
     ax.axhline(critical_pstar(0.800), color="#9467bd", ls="--", lw=0.9, alpha=0.75, label=f"Sonic $p^*$ = {critical_pstar(0.800):.3f}")
-    ax.set_xlim(0, 1550)
+    ax.set_xlim(0, 2400)
     ax.set_xlabel("Work Units (WU)")
     ax.set_ylabel(r"Local Pressure $p^*$ at $x/c = 0.630$")
-    ax.set_title(r"(e) Fig. 7e: Pressure Oscillation at $x/c = 0.630$ ($M_\infty = 0.800, \alpha = 3.0^\circ$)", fontsize=10.2)
+    ax.set_title(r"(e) Fig. 7e: Pressure Oscillation at $x/c = 0.630$ ($M_\infty = 0.800, \alpha = 3.0^\circ$)", fontsize=10.0)
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7.6, loc="lower right")
 
-    # (f) M = 0.800 continuation diagnostic: dCL(alpha) and sep_frac(alpha)
+    # (f) M = 0.800 continuation diagnostic: short-horizon (2400 WU) vs settled 9000-WU dCL(alpha) & sep_frac(alpha)
     ax = axes[2, 1]
     rows = [
         r for r in read_csv_rows(EXP_DIR / "multi_mach_buffet_sweeps.csv")
@@ -720,16 +725,43 @@ def plot_fig7(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, s
     dcl_arr = [float(r["dCL_Q4_ptp"]) for r in rows]
     sep_arr = [float(r["sep_frac_end"]) for r in rows]
     ax2 = ax.twinx()
-    l1 = ax.semilogy(a_arr, dcl_arr, "o-", color="#d62728", lw=1.6, ms=5.0, label=r"Tail $\Delta C_L$ (2L-V)")
-    l2 = ax2.plot(a_arr, sep_arr, "s--", color="#1f77b4", lw=1.4, ms=4.5, label="Upper separated fraction")
+    extra_handles = []
+    lh_csv = EXP_DIR / "m0800_long_horizon.csv"
+    if lh_csv.exists():
+        lh_rows = read_csv_rows(lh_csv)
+        s2_short = [r for r in lh_rows if "2L-V" in r["protocol"] and "short" in r["horizon"]]
+        sg_long = [r for r in lh_rows if "1L-SG" in r["protocol"] and "long" in r["horizon"]]
+        if s2_short:
+            extra_handles += ax.semilogy(
+                [float(r["alpha_deg"]) for r in s2_short],
+                [float(r["dCL_ptp"]) for r in s2_short],
+                "o:",
+                color="#ff7f0e",
+                lw=1.2,
+                ms=4.2,
+                alpha=0.85,
+                label=r"Short 2400 WU $\Delta C_L$ (2L-V, $2.0^\circ$ ringdown)",
+            )
+        if sg_long:
+            extra_handles += ax.semilogy(
+                [float(r["alpha_deg"]) for r in sg_long],
+                [float(r["dCL_ptp"]) for r in sg_long],
+                "^--",
+                color="#2ca02c",
+                lw=1.3,
+                ms=4.8,
+                label=r"Settled 9000 WU $\Delta C_L$ (1L-SG)",
+            )
+    l1 = ax.semilogy(a_arr, dcl_arr, "o-", color="#d62728", lw=1.7, ms=5.0, label=r"Settled 9000 WU $\Delta C_L$ (2L-V)")
+    l2 = ax2.plot(a_arr, sep_arr, "s--", color="#1f77b4", lw=1.4, ms=4.3, label="Upper separated fraction")
     band = ax.axvspan(1.46, 2.26, color="gray", alpha=0.18, label=r"McDevitt/Bartels band ($1.46^\circ\text{--}2.26^\circ$)")
     ax.set_xlabel(r"Angle of Attack $\alpha$ (deg)")
-    ax.set_ylabel(r"Tail Peak-to-Peak $\Delta C_L$", color="#d62728")
+    ax.set_ylabel(r"Settled Peak-to-Peak $\Delta C_L$", color="#d62728")
     ax2.set_ylabel("Upper Separated Chord Fraction", color="#1f77b4")
-    ax.set_title(r"(f) $M_\infty=0.800$ Separation-Merger Onset ($\alpha_{\mathrm{onset}}=2.0^\circ\text{--}2.2^\circ$)", fontsize=10.0)
+    ax.set_title(r"(f) $M_\infty=0.800$ Long-Horizon Resolution ($\alpha_{\mathrm{onset}}=2.2^\circ\text{--}2.3^\circ$)", fontsize=9.8)
     ax.grid(True, which="both", alpha=0.3)
-    handles = l1 + l2 + [band]
-    ax.legend(handles, [h.get_label() for h in handles], fontsize=7.4, loc="upper left")
+    handles = l1 + extra_handles + l2 + [band]
+    ax.legend(handles, [h.get_label() for h in handles], fontsize=6.9, loc="upper left")
 
     fig.savefig(FIG_DIR / "fig7_m0800_buffet_onset.png", dpi=180)
     plt.close(fig)

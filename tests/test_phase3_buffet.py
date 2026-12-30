@@ -192,7 +192,7 @@ def test_multi_mach_buffet_onset_boundary_and_steady_probes() -> None:
 
     alphas = [float(r["alpha_onset_deg"]) for r in b_2lv]
     cl_crits = [float(r["CL_critical_pre"]) for r in b_2lv]
-    assert alphas[:4] == [5.5, 4.8, 3.9, 3.0] and alphas[4] in (2.0, 2.1, 2.2)
+    assert alphas == [5.5, 4.8, 4.0, 3.1, 2.3]
     for i in range(len(alphas) - 1):
         assert alphas[i] > alphas[i + 1]
         assert cl_crits[i] > cl_crits[i + 1]
@@ -446,4 +446,85 @@ def test_live_transonic_onset_regression_and_b2_divergence_guard(tmp_path: Path)
     assert proc_bad.returncode != 0 and "diverged" in (proc_bad.stderr + proc_bad.stdout).lower(), (
         "Expected divergence error when check_rel is active under catastrophic step size"
     )
+
+
+def test_wp2_compact_rfar_grid_metrics_and_1_over_rfar_lift_bound() -> None:
+    """Verify WP2.3 ([E6-AGY-f85f064e] & [P4-AGY-f69b18c2]): L0..L3 metric positivity at R_far=6c and O(1/R_far) CL bound."""
+    _, _, diag6 = generate_cgrid(
+        n_af=96,
+        n_wake=64,
+        n_eta=64,
+        y1=5e-6,
+        r_far=6.0,
+        te_mode="mod_x4",
+        dist_mode="vinokur",
+        ds_le=0.0015,
+        ds_te=0.0020,
+    )
+    for lv in range(4):
+        assert float(diag6["multigrid_levels"][lv]["min_area"]) > 0.0
+        assert int(diag6["multigrid_levels"][lv]["n_nonpositive_cells"]) == 0
+    assert float(diag6["wake_cut_max_error"]) < 1e-14
+    assert float(diag6["mirror_sym_x_max_error"]) < 1e-14
+    assert float(diag6["mirror_sym_y_max_error"]) < 1e-14
+    assert float(diag6["bl_min_angle_deg"]) > 80.0
+
+    rows = _read_csv(REPO_ROOT / "experiments" / "phase2_steady" / "rfar_compact_bound.csv")
+    assert len(rows) == 36
+
+    for cid, max_err_pct in [("S1", 1.0), ("S4", 1.5), ("S5", 3.8)]:
+        sub05 = sorted(
+            [r for r in rows if r["case_id"] == cid and abs(float(r["sigma"]) - 0.5) < 1e-3],
+            key=lambda r: float(r["r_far_c"]),
+        )
+        assert [float(r["r_far_c"]) for r in sub05] == [6.0, 8.0, 10.0, 12.0, 15.0, 18.0]
+        cls = [float(r["CL"]) for r in sub05]
+        # Strict monotonic O(1/R_far) circulation-deficit lift reduction from 18c down to 6c
+        for i in range(len(cls) - 1):
+            assert cls[i] < cls[i + 1], f"{cid} non-monotonic CL vs R_far: {cls}"
+        assert abs(float(sub05[0]["CL_err_singh_pct"])) <= max_err_pct
+
+
+def test_wp2_m0725_supercritical_hopf_zero_hysteresis() -> None:
+    """Verify WP2.2 ([E1]): zero onset-angle hysteresis (4.7 <-> 4.8 deg) on both 2L-V and 1L-SG at M=0.725."""
+    rows = _read_csv(EXP_DIR / "hysteresis_m0725.csv")
+    assert len(rows) >= 25
+
+    up_2lv = {float(r["alpha_deg"]): r for r in rows if "2L-V" in r["protocol"] and r["direction"] == "upward"}
+    dn_2lv = {float(r["alpha_deg"]): r for r in rows if "2L-V" in r["protocol"] and r["direction"] == "downward"}
+    assert up_2lv[4.7]["status"] != "buffet" and up_2lv[4.8]["status"] == "buffet"
+    assert dn_2lv[4.8]["status"] == "buffet" and dn_2lv[4.7]["status"] != "buffet"
+    assert dn_2lv[4.6]["status"] != "buffet" and dn_2lv[4.5]["status"] != "buffet"
+    assert abs(float(up_2lv[4.6]["CL_mean"]) - float(dn_2lv[4.6]["CL_mean"])) < 0.001
+
+    up_sg = {float(r["alpha_deg"]): r for r in rows if "1L-SG" in r["protocol"] and r["direction"] == "upward"}
+    dn_sg = {float(r["alpha_deg"]): r for r in rows if "1L-SG" in r["protocol"] and r["direction"] == "downward"}
+    dn_sg_long = next(r for r in rows if "1L-SG" in r["protocol"] and r["direction"] == "downward_9000WU")
+    assert up_sg[4.7]["status"] != "buffet" and up_sg[4.8]["status"] == "buffet"
+    assert dn_sg[4.8]["status"] == "buffet"
+    assert dn_sg_long["status"] != "buffet" and float(dn_sg_long["dCL_ptp"]) < 4.5e-3
+    assert dn_sg[4.6]["status"] != "buffet" and dn_sg[4.5]["status"] != "buffet"
+
+
+def test_wp2_m0800_9000wu_long_horizon_resolves_s3_transient() -> None:
+    """Verify WP2.1 ([E2] & [S3]): 9000-WU integration eliminates the 2.0 deg transient bump and locks >=2 periods."""
+    rows = _read_csv(EXP_DIR / "m0800_long_horizon.csv")
+    s2_short = {float(r["alpha_deg"]): r for r in rows if "2L-V" in r["protocol"] and "short" in r["horizon"]}
+    s2_long = {float(r["alpha_deg"]): r for r in rows if "2L-V" in r["protocol"] and "long" in r["horizon"]}
+    sg_short = {float(r["alpha_deg"]): r for r in rows if "1L-SG" in r["protocol"] and "short" in r["horizon"]}
+    sg_long = {float(r["alpha_deg"]): r for r in rows if "1L-SG" in r["protocol"] and "long" in r["horizon"]}
+
+    # At alpha = 2.0 deg, 9000-WU integration decays the bubble-touch ringdown by > 25x on both 2L-V and 1L-SG
+    assert float(s2_long[2.0]["wu_end"]) >= 8999.0 and float(sg_long[2.0]["wu_end"]) >= 8999.0
+    assert float(s2_long[2.0]["dCL_ptp"]) < float(s2_short[2.0]["dCL_ptp"]) / 25.0
+    assert float(sg_long[2.0]["dCL_ptp"]) < float(sg_short[2.0]["dCL_ptp"]) / 25.0
+    assert float(s2_long[2.0]["dCL_ptp"]) < 1e-4 and float(s2_long[2.1]["dCL_ptp"]) < 1e-4
+
+    # Settled onset at 2.3 deg on 2L-V (k = 6 locked periods) and 2.2-2.3 deg on 1L-SG (k >= 2 periods), matching CL_crit
+    assert s2_long[2.2]["status"] != "buffet" and s2_long[2.3]["status"] == "buffet"
+    assert int(s2_long[2.3]["n_periods_win"]) >= 4 and float(s2_long[2.3]["dCL_ptp"]) > 0.03
+    assert sg_long[2.1]["status"] != "buffet" and sg_long[2.3]["status"] == "buffet"
+    assert int(sg_long[2.3]["n_periods_win"]) >= 2 and float(sg_long[2.3]["dCL_ptp"]) > 0.03
+    assert abs(float(s2_long[2.2]["CL_mean"]) - float(sg_long[2.1]["CL_mean"])) < 0.001
+
 
