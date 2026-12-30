@@ -51,7 +51,8 @@ def ensure_grids() -> tuple[Path, Path]:
     WP5_GRIDS.mkdir(parents=True, exist_ok=True)
     g_repo = WP5_GRIDS / "repo_exact_321x65_R15.x"
     if not g_repo.exists():
-        # Exact Phase 2/3 321x65 C-grid: n_af=128 per side -> 2*(128+32)+1 = 321
+        # Match c7.inp's 256-airfoil / 64-wake partition (n_af=128, n_wake=32 -> 2*(128+32)+1 = 321)
+        # using the repo's algebraic generator so V0 -> V1 isolates coordinate/TE distribution cleanly.
         Xr, Yr, _ = generate_cgrid(
             n_af=128, n_wake=32, n_eta=64, y1=5.0e-6, r_far=15.0,
             te_mode="mod_x4", dist_mode="vinokur",
@@ -86,7 +87,7 @@ def run_steady_stage(jobs_workers: int = 4) -> None:
         "--max_cycles", "400", "--res_tol", "1e-8", "--print_every", "0",
     ]
     variants = [
-        ("V0_repo_cwk100_ck030", g_repo, "repo_321x65", "Phase 2 baseline (repo 321x65, C_wk=1.0, C_kleb=0.30)", []),
+        ("V0_repo_cwk100_ck030", g_repo, "repo_321x65", "Algebraic 321x65 (128/32 partition, C_wk=1.0, C_kleb=0.30)", []),
         ("V1_c7_cwk100_ck030",   g_c7,   "c7_nal_321x65", "Archived c7.inp mesh only (C_wk=1.0, C_kleb=0.30)", []),
         ("V2_c7_cwk100_ck052",   g_c7,   "c7_nal_321x65", "Archived c7.inp + C_kleb=0.52", ["--bl_ckleb", "0.52"]),
         ("V3_c7_archBL_cwk100",  g_c7,   "c7_nal_321x65", "Archived c7.inp + archival BL flags (C_kleb=0.52, kappa=0.41, global 0.5c, discrete peak, grid_cut, x_tr=0.03)", [

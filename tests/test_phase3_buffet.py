@@ -270,7 +270,7 @@ def test_m0725_operator_invariance_and_physical_cl_crit_invariance() -> None:
 
 
 def test_phase3_figures_and_configs_present() -> None:
-    """Verify all reproduced Singh Figures 1-8, synthesis plot, cached plot CSVs, and configs exist."""
+    """Verify all reproduced Singh Figures 1-8, synthesis/archival plots, cached plot CSVs, and configs exist."""
     expected_figs = [
         "fig1_m0725_preonset_steady.png",
         "fig2_m0725_buffet_onset.png",
@@ -282,6 +282,9 @@ def test_phase3_figures_and_configs_present() -> None:
         "fig8_buffet_onset_boundary.png",
         "phase3_operator_and_mechanism_audit.png",
         "phase4_wp2_wp4_synthesis.png",
+        "phase4_wp5_archival_ablation.png",
+        "nal_reference_cl_histories.png",
+        "nal_reference_onset_and_amplitude.png",
     ]
     for fname in expected_figs:
         fpath = FIG_DIR / fname
@@ -308,7 +311,7 @@ def test_phase3_figures_and_configs_present() -> None:
 
 
 def test_clean_checkout_lossless_plot_regeneration(tmp_path: Path) -> None:
-    """Verify [B1]: all Phase 2, Phase 3 & Phase 4 plot scripts regenerate figures cleanly when build/ is absent."""
+    """Verify [B1]: all 6 repo plot scripts regenerate all 18 tracked figures cleanly when build/ is absent."""
     empty_runs = tmp_path / "absent_build_runs"
     out_figs = tmp_path / "regen_figures"
     out_figs.mkdir(parents=True, exist_ok=True)
@@ -318,6 +321,8 @@ def test_clean_checkout_lossless_plot_regeneration(tmp_path: Path) -> None:
         [sys.executable, str(REPO_ROOT / "figures" / "plot_phase3_singh_figures.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
         [sys.executable, str(EXP_DIR / "analyze_pilot_m0725.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
         [sys.executable, str(REPO_ROOT / "figures" / "plot_phase4_synthesis.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
+        [sys.executable, str(REPO_ROOT / "figures" / "plot_wp5_archival_ablation.py"), "--fig-dir", str(out_figs)],
+        [sys.executable, str(REPO_ROOT / "figures" / "plot_nal_reference.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
     ]
     for cmd in scripts:
         proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=True)
@@ -340,6 +345,9 @@ def test_clean_checkout_lossless_plot_regeneration(tmp_path: Path) -> None:
         "fig8_buffet_onset_boundary.png",
         "phase3_operator_and_mechanism_audit.png",
         "phase4_wp2_wp4_synthesis.png",
+        "phase4_wp5_archival_ablation.png",
+        "nal_reference_cl_histories.png",
+        "nal_reference_onset_and_amplitude.png",
     ]
     for fname in all_expected:
         regen_p = out_figs / fname
@@ -810,3 +818,61 @@ def test_wp5_archival_ablation_data_and_plot_regeneration(tmp_path: Path) -> Non
     assert "No artists with labels" not in combined
     regen_png = out_dir / "phase4_wp5_archival_ablation.png"
     assert regen_png.exists() and regen_png.stat().st_size > 40_000
+
+
+def test_nal_archival_supplement_integrity_and_reference_runs() -> None:
+    """Verify verbatim archival SHA-256 provenance, repo-crosswalk completeness, and 13-case NAL cod1.f accuracy."""
+    import hashlib
+
+    verbatim_sha256 = [
+        ("paper/supplement/nal-code/src/cod1.f", "11d37c1c585a13c26e6ed74524d177381063ee8d119457612d512cf14e67f9b0"),
+        ("paper/supplement/nal-code/src/edd.f", "af88ae412b5b69c8fa763a3b866be87981b7f726292c68d729f8cf1ecdb6536d"),
+        ("paper/supplement/nal-code/cases/archive_validation_m080/input", "32356376e86c08fd76853dc75416da50cbb44b60fca284a2dca2ac4bdfbd6817"),
+        ("paper/supplement/nal-code/cases/archive_validation_m080/rdc7.inp", "eb91cc5251719d097ffc2ffd1f1bdc872af44dc7e19099db0a686d2bf77b0c02"),
+        ("paper/supplement/nal-code/cases/archive_validation_m080/c7.inp", "e7df31e0c93359e181322bb7d408f6dc331c5a47a30ddd85aa9a35a8d8e1bc0a"),
+        ("paper/supplement/nal-code/cases/archive_saxena_m080/input", "da6e49068a7b12fc617f9e1c46175bdae9d34de895a06358e6f1b0385d31cad6"),
+        ("paper/supplement/nal-manuscript/acta_buff.doc", "de3b8889b900c1853fc5e9a4b0db7fa17a8ff0fb4a107b252cbdf27770beacf6"),
+        ("paper/supplement/nal-manuscript/buffet.doc", "f8c24f71f942aee00d4ec41a6d2d059cdc30410e3fc46541d69a58875372bc92"),
+        ("paper/singh-2001-shock-buffet-onset.pdf", "d004dd9acb9f63ab4488f8d055e22364a28ae0928e0be6dd16caba722c163996"),
+    ]
+    for rel_path, expected_hash in verbatim_sha256:
+        p = REPO_ROOT / rel_path
+        assert p.exists(), f"Missing verbatim archival file: {p}"
+        actual = hashlib.sha256(p.read_bytes()).hexdigest()
+        assert actual == expected_hash, f"Archival provenance SHA-256 mismatch on {rel_path}: {actual} != {expected_hash}"
+
+    plates = list((REPO_ROOT / "paper" / "supplement" / "nal-manuscript" / "figures").glob("*.png"))
+    assert len(plates) == 20, f"Expected 20 extracted manuscript figure plates, found {len(plates)}"
+
+    crosswalk = _read_csv(REPO_ROOT / "paper" / "supplement" / "repo-crosswalk.csv")
+    assert len(crosswalk) == 19
+    assert all(r["status"] in ("match", "differs", "absent") for r in crosswalk)
+
+    nal_dir = REPO_ROOT / "experiments" / "nal_reference"
+    nal_rows = _read_csv(nal_dir / "summary.csv")
+    assert len(nal_rows) == 13
+
+    singh_cl_targets = {
+        "M0725_a3.50": 0.5430,
+        "M0725_a4.50": 0.6600,
+        "M0725_a4.70": 0.6800,
+        "M0725_a4.80": 0.6922,
+        "M0725_a5.00": 0.7096,
+        "M0725_a5.40": 0.7285,
+        "M0775_a2.50": 0.4310,
+        "M0775_a2.90": 0.4882,
+        "M0775_a3.50": 0.5593,
+        "M0800_a1.40": 0.2640,
+        "M0800_a1.60": 0.2987,
+        "M0800_a2.00": 0.3638,
+    }
+    for r in nal_rows:
+        cname = r["case"]
+        assert r["exit_ok"] == "True" and int(r["cycles"]) == 400
+        assert (nal_dir / "histories" / f"{cname}.csv").exists()
+        assert (nal_dir / "surface" / f"{cname}.csv").exists()
+        if cname in singh_cl_targets:
+            target = singh_cl_targets[cname]
+            err_pct = 100.0 * abs(float(r["CL_mean_2nd_half"]) - target) / target
+            assert err_pct <= 0.40, f"NAL cod1.f {cname} CL error {err_pct:.3f}% > 0.40%"
+

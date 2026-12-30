@@ -26,7 +26,7 @@ This repository implements from scratch a C++20 cell-centered finite-volume 2D c
 
 ## Quickstart (Build, Test & Inspect Active Issues)
 
-Requires `cmake`, a C++20 compiler (`g++` with OpenMP), and [`uv`](https://docs.astral.sh/uv/):
+Requires `cmake`, a C++20 compiler (`g++` with OpenMP), [`uv`](https://docs.astral.sh/uv/), and optionally `gfortran` (only if compiling the archived NAL Fortran 77 solver in `paper/supplement/nal-code/`):
 
 ```bash
 # 1. Sync Python dependencies
@@ -35,7 +35,7 @@ uv sync
 # 2. Build the C++20 RANS solver into gitignored build/singh_ns
 cmake -S src -B build && cmake --build build -j4
 
-# 3. Run all automated verification tests
+# 3. Run all 40 automated verification tests (Phases 1-4 + archival supplement)
 OMP_NUM_THREADS=4 uv run pytest -v
 
 # 4. List open review/work issues and dump an active thread <N> to file (avoids stdout top-truncation)
@@ -43,20 +43,29 @@ gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open
 mkdir -p build && gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset --comments > build/issue_<N>.md
 ```
 
-To re-run the full CFD campaigns from scratch into `build/` and regenerate all figures (or regenerate figures directly on a clean checkout from tracked `experiments/` caches):
+To re-run the full C++20 and archival NAL Fortran 77 CFD campaigns from scratch into `build/` and regenerate all 18 figures (or run the `figures/*.py` scripts directly on a clean checkout from tracked `experiments/` caches):
 
 ```bash
+# C++20 Phase 2-4 campaigns (writes transient outputs to gitignored build/)
 uv run python experiments/phase2_steady/run_phase2.py --stage all
 uv run python experiments/phase3_buffet/run_mechanism_audit.py
 uv run python experiments/phase3_buffet/run_phase3_sweeps.py
 uv run python experiments/phase3_buffet/run_wp2_audits.py --stage all
 uv run python experiments/phase3_buffet/run_wp3_mechanism.py --stage all
 uv run python experiments/phase3_buffet/run_wp4_urans_and_finegrid.py --stage all
-uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all
+OMP_NUM_THREADS=1 uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all
+
+# Optional: build & run unmodified NAL Fortran 77 reference solver (requires gfortran)
+paper/supplement/nal-code/build.sh
+OMP_NUM_THREADS=1 uv run python experiments/nal_reference/run_nal_cases.py --cycles 400 --jobs 4
+
+# Regenerate all 18 figures (clean-checkout safe without build/)
 uv run python figures/plot_phase2_validation.py
 uv run python figures/plot_phase3_singh_figures.py
+uv run python experiments/phase3_buffet/analyze_pilot_m0725.py
 uv run python figures/plot_phase4_synthesis.py
 uv run python figures/plot_wp5_archival_ablation.py
+uv run python figures/plot_nal_reference.py
 ```
 
 ---
@@ -76,6 +85,12 @@ uv run python figures/plot_wp5_archival_ablation.py
   - [`figures/phase2_martinelli_jameson_1988.png`](figures/phase2_martinelli_jameson_1988.png), [`figures/phase2_mcdevitt_okuno_cp.png`](figures/phase2_mcdevitt_okuno_cp.png), [`figures/phase2_singh_s1_s5_steady.png`](figures/phase2_singh_s1_s5_steady.png), [`figures/phase2_ofat_sensitivity.png`](figures/phase2_ofat_sensitivity.png)
   - [`figures/phase3_pilot_m0725.png`](figures/phase3_pilot_m0725.png), [`figures/phase3_operator_and_mechanism_audit.png`](figures/phase3_operator_and_mechanism_audit.png), [`figures/phase4_wp2_wp4_synthesis.png`](figures/phase4_wp2_wp4_synthesis.png), [`figures/phase4_wp5_archival_ablation.png`](figures/phase4_wp5_archival_ablation.png)
   - [`figures/nal_reference_cl_histories.png`](figures/nal_reference_cl_histories.png), [`figures/nal_reference_onset_and_amplitude.png`](figures/nal_reference_onset_and_amplitude.png) — Original NAL Fortran 77 (`cod1.f`) reference runs vs. Singh (2001) Figs. 1–7 and C++ Phase 3 sweeps.
+
+---
+
+## Follow-On Research Extension ([Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2))
+
+With the core Singh (2001) reproduction and multi-session audit ([Issue #1](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/1)) closed on `main`, follow-on linearized-RANS Hopf eigenvalue tracking and multi-airfoil mapping are tracked in **[Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2)** (to be executed on a dedicated `research/hopf-bifurcation` branch per [`AGENTS.md`](AGENTS.md)). Note that `main` already provides BDF2 point-implicit physical dual-time URANS (`--dual_time_dt` with `SGHBDF02` restarts, `WP4.2`), upward/downward zero-hysteresis continuation (`WP2.2`), $641\times 129$ fine-grid baselines (`WP4.1`), modular spatial residual / Baldwin–Lomax $\mu_t$-freeze controls (`src/`), and both our algebraic C-grids and Singh's archived `c7.inp`.
 
 ---
 
@@ -99,6 +114,6 @@ uv run python figures/plot_wp5_archival_ablation.py
 │   ├── nal_reference/          # Original NAL Fortran 77 reference runner & compact CSVs (13 cases)
 │   ├── phase2_steady/          # Steady validation, OFAT & compact R_far bound CSVs
 │   └── phase3_buffet/          # Phase 3 & WP2-WP5 runners, .cfg files, plot caches & summary CSVs
-├── figures/                    # Plotting scripts & verified PNG figures (Figs. 1-8 + synthesis plots)
-└── tests/                      # 39 automated pytest verification tests (Phases 1-4)
+├── figures/                    # Plotting scripts & 18 verified PNG figures (Figs. 1-8 + synthesis & archival plots)
+└── tests/                      # 40 automated pytest verification tests (Phases 1-4 + archival supplement)
 ```

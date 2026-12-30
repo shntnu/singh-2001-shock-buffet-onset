@@ -1,13 +1,14 @@
-# Reference Papers Inventory — Singh (2001) Reproduction
-# Updated post-Phase 3 to reflect retrieved & verified primary sources vs. remaining archival items.
+# Reference Papers & Archival Sources Inventory — Singh (2001) Reproduction
+# Updated post-Phase 4 / PR #3 to reflect all retrieved primary papers and the committed NAL archival supplement.
 
 ================================================================================
-SECTION 1: RETRIEVED & VERIFIED PRIMARY REFERENCES (DOIs & NASA Reports)
+SECTION 1: RETRIEVED & VERIFIED PRIMARY REFERENCES (DOIs, NASA Reports & NAL Archive)
 ================================================================================
 [RETRIEVED & VERIFIED]
 - Singh, J. P. (2001), "Estimation of shock-induced buffet onset", Acta Mechanica 151, 245-253
-  (DOI: 10.1007/BF01246921; local scan in paper/singh-2001-shock-buffet-onset.pdf + author
-  preprint singh2001-preprint.pdf in project archive recovering Figs. 6c-d and Eq. 2 +Q_v).
+  (DOI: 10.1007/BF01246921; local scan in paper/singh-2001-shock-buffet-onset.pdf; verbatim
+  submitted Word manuscripts acta_buff.doc / buffet.doc, 20 lossless PNG figure plates, original
+  NAL Fortran 77 solver cod1.f / edd.f, and 321x65 NACA 0012 grid c7.inp preserved in paper/supplement/).
 - McDevitt, J. B. & Okuno, A. F. (1985), NASA TP-2485 (19850019511.pdf) [Ref. 8 in Singh 2001]
   -> All 160 pressure taps (Data Sets 6, 5, 4a, 4b), Fig. 21 free-air Cn/alpha, Fig. 25f onset,
      Fig. 34 shock-base curve, and Table 4 reduced frequencies verified in Phase 2-4.
@@ -32,15 +33,16 @@ SECTION 1: RETRIEVED & VERIFIED PRIMARY REFERENCES (DOIs & NASA Reports)
 - Singh, J. P. (1999), Sadhana 24(1), 121-146 (full PDF open access) [Ref. 13 in Singh 2001]
 
 ================================================================================
-SECTION 2: REMAINING UNRETRIEVED ARCHIVAL / NON-DOI ITEMS (OPTIONAL)
+SECTION 2: ARCHIVAL / NON-DOI ITEMS (RESOLVED OR OPTIONAL)
 ================================================================================
 1. Singh, J. P. (1996) [Ref. 12 in Singh 2001; also cited as NAL PD CF 9602]
    Title: A quantitative study of grid sensitivity on transonic Navier-Stokes solutions
    Venue: Proc. 3rd Int. Symp. on Experimental and Computational Aerothermodynamics
           of Internal Flows (ISAIF-3), Beijing, China, Sept. 1-6, 1996, pp. 1-6
-   Status: Unretrieved print-only conference paper / internal NAL report. Core 321x65 C-grid
-           parameters (128 wake + 192 airfoil cells, y1 in [1e-6, 1e-5]c, R_far in [12, 18]c)
-           are cross-verified from Singh (1995 §5.8, 1999 §10) and bounded via OFAT + R_far sweeps.
+   Status: RESOLVED via NAL workstation archive (SRC-NAL-ZIP `jksrpc/china_96/CHINA1.TEX`,
+           documented in paper/supplement/sources.md, plus Singh's actual 321x65 NACA 0012 mesh
+           `c7.inp` committed verbatim in paper/supplement/nal-code/cases/archive_validation_m080/c7.inp
+           and ablated directly in C++20 during Phase 4 WP5).
 
 2. Kroll, N. & Jain, R. K. (1987)
    Title: Solution of two-dimensional Euler equations — experience with a finite volume code

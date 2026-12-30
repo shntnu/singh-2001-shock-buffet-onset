@@ -10,16 +10,19 @@ Usage:
 """
 from __future__ import annotations
 
+import argparse
 import csv
 from pathlib import Path
 
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 NAL_DIR = REPO / "experiments" / "nal_reference"
 P3_SWEEP = REPO / "experiments" / "phase3_buffet" / "multi_mach_buffet_sweeps.csv"
-OUT_DIR = REPO / "figures"
+DEFAULT_OUT_DIR = REPO / "figures"
 
 # Reference readings from Singh (2001) Figs. 1-7 (mean CL and approx peak-to-peak band)
 SINGH_REF = {
@@ -47,7 +50,7 @@ def load_history(case: str) -> tuple[np.ndarray, np.ndarray]:
     return wu, cl
 
 
-def plot_cl_histories() -> Path:
+def plot_cl_histories(out_dir: Path) -> Path:
     panels = [
         ("M0725_a3.50", "M = 0.725, pre-onset (Fig. 1)", [("M0725_a3.50", r"$\alpha=3.5^\circ$"),
                                                           ("M0725_a4.50", r"$\alpha=4.5^\circ$"),
@@ -100,21 +103,23 @@ def plot_cl_histories() -> Path:
         fontsize=11.5, fontweight="bold", y=0.99,
     )
     fig.tight_layout(rect=(0, 0, 1, 0.965))
-    out = OUT_DIR / "nal_reference_cl_histories.png"
+    out = out_dir / "nal_reference_cl_histories.png"
     fig.savefig(out, dpi=180)
     plt.close(fig)
     return out
 
 
-def plot_onset_and_amplitude() -> Path:
+def plot_onset_and_amplitude(out_dir: Path) -> Path:
     # Load NAL summary
-    nal_rows = list(csv.DictReader((NAL_DIR / "summary.csv").open()))
+    with (NAL_DIR / "summary.csv").open() as f:
+        nal_rows = list(csv.DictReader(f))
     # Load Phase 3 C++ 2L-V C_wk=0.25 rows
     p3_rows = []
     if P3_SWEEP.exists():
-        for r in csv.DictReader(P3_SWEEP.open()):
-            if r["group"] == "primary_2LV_cwk025":
-                p3_rows.append(r)
+        with P3_SWEEP.open() as f:
+            for r in csv.DictReader(f):
+                if r["group"] == "primary_2LV_cwk025":
+                    p3_rows.append(r)
 
     machs = [0.725, 0.775, 0.800]
     m_colors = {0.725: "#1f77b4", 0.775: "#2ca02c", 0.800: "#d62728"}
@@ -172,14 +177,23 @@ def plot_onset_and_amplitude() -> Path:
     ax2.legend(fontsize=7.8, loc="lower right")
 
     fig.tight_layout()
-    out = OUT_DIR / "nal_reference_onset_and_amplitude.png"
+    out = out_dir / "nal_reference_onset_and_amplitude.png"
     fig.savefig(out, dpi=180)
     plt.close(fig)
     return out
 
 
-if __name__ == "__main__":
-    p1 = plot_cl_histories()
-    p2 = plot_onset_and_amplitude()
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Plot NAL Fortran 77 archival reference figures.")
+    parser.add_argument("--fig-dir", type=Path, default=DEFAULT_OUT_DIR, help="Output directory for PNG figures")
+    parser.add_argument("--runs-dir", type=Path, default=None, help="Accepted for clean-checkout CLI compatibility")
+    args = parser.parse_args()
+    args.fig_dir.mkdir(parents=True, exist_ok=True)
+    p1 = plot_cl_histories(args.fig_dir)
+    p2 = plot_onset_and_amplitude(args.fig_dir)
     print(f"Wrote {p1}")
     print(f"Wrote {p2}")
+
+
+if __name__ == "__main__":
+    main()

@@ -13,6 +13,7 @@ runs/
 *.y
 *.dim
 *.dat
+*.bin
 *.vtk
 *.vtu
 

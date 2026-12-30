@@ -1,7 +1,7 @@
 # AGENTS.md — Singh (2001) Reproduction Guidelines
 
 ## Mission
-The sole goal of this repository is to **faithfully reproduce J. P. Singh (2001)**, *"Estimation of shock-induced buffet onset"* (*Acta Mechanica* 151, 245–253), from scratch in 2D—including Figures 1–8 (`NACA 0012`, $Re_c = 10^7$, $M_\infty \in [0.70, 0.80]$). Do not add unrelated demos, 1D toy models, or web explainers.
+The sole goal of `main` in this repository is to **faithfully reproduce J. P. Singh (2001)**, *"Estimation of shock-induced buffet onset"* (*Acta Mechanica* 151, 245–253), from scratch in 2D—including Figures 1–8 (`NACA 0012`, $Re_c = 10^7$, $M_\infty \in [0.70, 0.80]$). Do not add unrelated demos, 1D toy models, or web explainers; execute follow-on scientific extensions (such as Issue #2) on dedicated `research/*` branches so `main` remains strictly focused on the Singh (2001) reproduction.
 
 ## Fast Start & Multi-Session GitHub Workflow
 1. **Build & verify:**
@@ -34,5 +34,5 @@ The sole goal of this repository is to **faithfully reproduce J. P. Singh (2001)
 4. **Always test solver fundamentals:** Keep `tests/` green across freestream preservation, $\alpha = 0^\circ$ machine symmetry ($C_L = 0$), grid metric positivity and wake-cut continuity, inviscid/laminar/Blasius benchmarks, steady-residual convergence, multigrid vs. single-grid fixed-point invariance, and quantitative reproduction assertions.
 
 ## Canonical Documentation & Workspace Hygiene
-- **Read in order:** `README.md` $\to$ `paper/singh-2001-shock-buffet-onset.pdf` & `docs/repro-targets.md` $\to$ `docs/solver-spec.md` $\to$ `docs/phase1-verification.md` $\to$ `docs/phase2-validation.md` $\to$ `docs/phase3-buffet-reproduction.md` $\to$ open GitHub Issues (`gh issue list --state open`).
+- **Read in order:** `README.md` $\to$ `paper/singh-2001-shock-buffet-onset.pdf`, `paper/supplement/README.md` (`recovered-details.md`) & `docs/repro-targets.md` $\to$ `docs/solver-spec.md` $\to$ `docs/phase1-verification.md` $\to$ `docs/phase2-validation.md` $\to$ `docs/phase3-buffet-reproduction.md` $\to$ open GitHub Issues (`gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open`).
 - **Hygiene:** Run Python via `uv run ...`; keep all compiled binaries, `.x` grids, `.sav` restarts, `.bin` fields, scratch `.md` drafts, and `.log` dumps strictly inside gitignored `build/`; store reproducible configs & compact CSVs in `experiments/` and scripts + verified PNGs in `figures/`.

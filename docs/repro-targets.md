@@ -1,7 +1,7 @@
 # Reproduction Targets — Singh (2001)
 
 Reference: J. P. Singh (2001), *"Estimation of shock-induced buffet onset"*, *Acta Mechanica* 151, 245–253.  
-Local copy: [paper/singh-2001-shock-buffet-onset.pdf](../paper/singh-2001-shock-buffet-onset.pdf).
+Local copy: [paper/singh-2001-shock-buffet-onset.pdf](../paper/singh-2001-shock-buffet-onset.pdf) · Archival Supplement (submitted Word manuscripts, 20 lossless figure plates, verbatim NAL Fortran 77 solver `cod1.f` & `321×65` grid `c7.inp`): [paper/supplement/README.md](../paper/supplement/README.md).
 
 ---
 
