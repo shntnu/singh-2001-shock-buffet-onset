@@ -887,8 +887,19 @@ def test_makefile_single_command_entrypoints(tmp_path: Path) -> None:
     assert "uv sync" in env_cfg["install"] and "make build grids" in env_cfg["install"]
 
     help_proc = subprocess.run(["make", "help"], cwd=REPO_ROOT, capture_output=True, text=True, check=True)
-    for target in ("make verify", "make figures", "make run-cfg", "make nal-reference", "make steady-baselines"):
+    for target in (
+        "make verify",
+        "make figures",
+        "make run-cfg",
+        "make quick-buffet-m0725",
+        "make nal-reference",
+        "make steady-baselines",
+    ):
         assert target in help_proc.stdout
+
+    solver = _ensure_solver_built()
+    cli_help = subprocess.run([str(solver), "--help"], cwd=REPO_ROOT, capture_output=True, text=True, check=True)
+    assert "Usage: singh_ns" in cli_help.stdout and "--alpha_sweep" in cli_help.stdout
 
     out_run = tmp_path / "make_run_cfg_s1"
     subprocess.run(

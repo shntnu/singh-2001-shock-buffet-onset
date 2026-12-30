@@ -13,31 +13,32 @@ P2_GRID := build/phase2_grids/$(DEFAULT_GRID_NAME)
 P3_GRID := build/phase3_grids/$(DEFAULT_GRID_NAME)
 
 .PHONY: help build build-cpp build-nal grids verify test figures run-cfg \
-        nal-reference steady-baselines buffet-sweeps \
+        quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
         campaign-phase2 campaign-phase3 campaign-phase4 reproduce-all clean
 
 help:
-	@echo "Singh (2001) Shock-Buffet Reproduction — Single-Command Targets:"
+	@echo "Singh (2001) Shock-Buffet Reproduction — Single-Command Targets (4-vCPU VM timings):"
 	@echo ""
 	@echo "  Fast Setup, Verification & Plotting:"
-	@echo "    make build             Build C++20 solver (build/singh_ns) + NAL F77 if gfortran present (~4s)"
-	@echo "    make build-nal         Ensure gfortran & compile verbatim NAL F77 solver (build/nal/nsmg) (~3s)"
-	@echo "    make grids             Generate default 321x65 NACA 0012 C-grids for all .cfg files (~1s)"
-	@echo "    make verify            Build solver & run all 41 pytest verification gates (~80s) [alias: make test]"
-	@echo "    make figures           Regenerate all 18 PNGs from tracked data caches (~10s; override FIG_DIR=...)"
+	@echo "    make build               Build C++20 solver (build/singh_ns) + NAL F77 if gfortran present (~4s)"
+	@echo "    make build-nal           Ensure gfortran & compile verbatim NAL F77 solver (build/nal/nsmg) (~3s)"
+	@echo "    make grids               Generate default 321x65 NACA 0012 C-grids for all .cfg files (~1s)"
+	@echo "    make verify              Build solver & run all 41 pytest verification gates (~80s) [alias: make test]"
+	@echo "    make figures             Regenerate all 18 PNGs from tracked data caches (~20s; override FIG_DIR=...)"
 	@echo ""
 	@echo "  Quick CFD Runs:"
 	@echo "    make run-cfg CFG=<path> [ARGS='...']  Build + stage grids + run any .cfg (default: S1 M=0.725, a=3.5)"
-	@echo "    make steady-baselines  Re-run Phase 2 Martinelli-Jameson + Singh S1-S5 steady anchors (~2m)"
-	@echo "    make nal-reference     Build & run all 13 verbatim NAL Fortran 77 Figs. 1-7 cases (~35s)"
-	@echo "    make buffet-sweeps     Re-run primary multi-Mach C++ buffet-onset sweeps M=0.70..0.80 (~25m)"
+	@echo "    make quick-buffet-m0725  Warm-started M=0.725 3.5..4.8 deg onset bifurcation check (~38s)"
+	@echo "    make nal-reference       Build & run all 13 verbatim NAL Fortran 77 Figs. 1-7 cases (~3.3m)"
+	@echo "    make steady-baselines    Re-run Phase 2 Martinelli-Jameson + McDevitt + Singh S1-S5 (~6.5m)"
+	@echo "    make buffet-sweeps       Re-run primary multi-Mach C++ buffet-onset sweeps M=0.70..0.80 (~25m)"
 	@echo ""
 	@echo "  Exhaustive Multi-Hour Campaigns (recomputes all CSVs into experiments/ via build/):"
-	@echo "    make campaign-phase2   Full Phase 2 validation + 99-run OFAT sensitivity matrix"
-	@echo "    make campaign-phase3   Full Phase 3 118-run mechanism audit + multi-Mach + 56-run operator study"
-	@echo "    make campaign-phase4   Full Phase 4 WP2-WP5 audits (R_far, hysteresis, 641x129, BDF2 URANS, ablation)"
-	@echo "    make reproduce-all     Execute all C++ & NAL F77 campaigns, regenerate 18 figures, and run verify"
-	@echo "    make clean             Remove gitignored build/ directory"
+	@echo "    make campaign-phase2     Full Phase 2 validation + 99-run OFAT sensitivity matrix"
+	@echo "    make campaign-phase3     Full Phase 3 118-run mechanism audit + multi-Mach + 56-run operator study"
+	@echo "    make campaign-phase4     Full Phase 4 WP2-WP5 audits (R_far, hysteresis, 641x129, BDF2 URANS, ablation)"
+	@echo "    make reproduce-all       Execute all C++ & NAL F77 campaigns, regenerate 18 figures, and run verify"
+	@echo "    make clean               Remove gitignored build/ directory"
 
 build-cpp:
 	cmake -S src -B build && cmake --build build -j$(JOBS)
@@ -83,6 +84,10 @@ figures:
 
 run-cfg: build-cpp grids
 	OMP_NUM_THREADS=$(OMP_THREADS) ./build/singh_ns --config $(CFG) $(ARGS)
+
+quick-buffet-m0725: build-cpp grids
+	OMP_NUM_THREADS=$(OMP_THREADS) ./build/singh_ns --config experiments/phase3_buffet/configs/m0725_2lv_cwk025.cfg \
+		--alpha_sweep 3.5,3.8,4.1,4.4,4.6,4.7,4.8 --max_cycles 600 --out_dir build/quick_m0725
 
 steady-baselines: build-cpp
 	uv run python experiments/phase2_steady/run_phase2.py --stage cross_checks --workers 2 --omp-threads 2

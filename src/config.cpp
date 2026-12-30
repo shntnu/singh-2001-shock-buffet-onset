@@ -158,6 +158,29 @@ void load_config_file(const std::string& path, Config& cfg) {
 }
 
 void parse_cli_args(int argc, char** argv, Config& cfg) {
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
+            std::cout
+                << "Usage: singh_ns [--config <file.cfg>] [--key value ...]\n"
+                << "Core options:\n"
+                << "  --config <path>          Load key=value config file (CLI flags override file)\n"
+                << "  --grid <path>            Binary C-grid or Plot3D ASCII grid path\n"
+                << "  --out_dir <path>         Output directory for history.csv, surface.csv, restart.sav\n"
+                << "  --restart <path>         Warm-start from binary restart.sav\n"
+                << "  --mach <float>           Freestream Mach number (default 0.725)\n"
+                << "  --alpha <deg>            Angle of attack in degrees (or --alpha_sweep a1,a2,...)\n"
+                << "  --reynolds <float>       Chord Reynolds number (default 1.0e7)\n"
+                << "  --max_cycles <int>       Cycles per angle (or --max_wu <float>, --res_tol <float>)\n"
+                << "  --cfl <float>            Fine-grid CFL (default 5.0; --cfl_star 2.5)\n"
+                << "  --mg_levels <1..4>       FAS multigrid levels (--mg_cycle V|W, --fmg true|false)\n"
+                << "  --bl_cwk <float>         Baldwin-Lomax C_wk (0.25 physical buffet; 1.0 DLR/NAL steady)\n"
+                << "  --bl_ckleb <float>       Baldwin-Lomax C_kleb (default 0.30; archival 0.52)\n"
+                << "  --dual_time_dt <float>   BDF2 physical dual-time step dt* (with --physical_steps <N>)\n"
+                << "See src/config.hpp and experiments/*/configs/*.cfg for all runtime keys.\n";
+            std::exit(0);
+        }
+    }
     // First pass: load --config if present so CLI flags override file values
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];

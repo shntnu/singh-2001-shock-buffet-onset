@@ -53,7 +53,6 @@ def load_or_cache_pilot_timeseries(runs_dir: Path) -> dict[tuple[str, float], np
     )
     if have_raw:
         out_rows = []
-        data: dict[tuple[str, float], np.ndarray] = {}
         for series, subdir, a, stride in PANEL_TIMESERIES_SPECS:
             hp = runs_dir / subdir / f"alpha_{a:.2f}" / "history.csv"
             h = np.loadtxt(hp, delimiter=",", skiprows=1)
@@ -64,7 +63,6 @@ def load_or_cache_pilot_timeseries(runs_dir: Path) -> dict[tuple[str, float], np
                 np.concatenate([np.arange(0, len(h), stride), np.arange(max(0, len(h) - 300), len(h), 2), [len(h) - 1]])
             )
             sub = h[idx][:, [1, 8]]
-            data[(series, a)] = sub
             for row in sub:
                 out_rows.append(
                     {
@@ -78,7 +76,6 @@ def load_or_cache_pilot_timeseries(runs_dir: Path) -> dict[tuple[str, float], np
             w = csv.DictWriter(f, fieldnames=["series", "alpha_deg", "wu", "CL"])
             w.writeheader()
             w.writerows(out_rows)
-        return data
 
     if not cache_csv.exists():
         return {}

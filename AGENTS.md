@@ -7,7 +7,7 @@ The sole goal of `main` in this repository is to **faithfully reproduce J. P. Si
 1. **Single-command build, verify & run (`Makefile` + `.agents/environment.json`):**
    - Cloud sessions auto-bootstrap `uv sync`, `gfortran`, `build/singh_ns`, `build/nal/nsmg`, and default `321×65` C-grids via `.agents/environment.json`. Run `make help` to see all single-command entrypoints:
    - Build & run all 41 verification tests (~80s): `make verify` (runs `cmake -S src -B build && cmake --build build -j4` + `OMP_NUM_THREADS=4 uv run pytest -v`)
-   - Regenerate all 18 figures (~10s): `make figures` · Run any `.cfg` case: `make run-cfg CFG=<path> [ARGS="..."]` · Run 13 NAL Fortran 77 cases (~35s): `make nal-reference` · Run core steady baselines (~2m): `make steady-baselines`
+   - Regenerate all 18 figures (~20s): `make figures` · Quick `M=0.725` buffet ramp (~38s): `make quick-buffet-m0725` · Run any `.cfg`: `make run-cfg CFG=<path> [ARGS="..."]` · 13 NAL Fortran 77 cases (~3.3m): `make nal-reference` · Core steady baselines (~6.5m): `make steady-baselines`
 2. **Discover & read GitHub issues/PRs without stdout top-truncation:**
    - List active work dynamically: `gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open` (and `gh pr list -R shntnu/singh-2001-shock-buffet-onset --state open`).
    - Long issue threads exceed ~8 KB stdout buffers and **truncate from the top** (cutting off line-1 headers). Always dump an issue `<N>` to `build/` first and read from line 1 with your file viewer:

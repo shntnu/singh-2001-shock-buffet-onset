@@ -133,6 +133,12 @@ def load_or_cache_timeseries() -> dict[str, np.ndarray]:
             w = csv.DictWriter(f, fieldnames=["curve_id", "wu", "CL", "p524", "p630", "p748"])
             w.writeheader()
             w.writerows(out_rows)
+        grouped_reload: dict[str, list[list[float]]] = {}
+        for r in read_csv_rows(cache_csv):
+            grouped_reload.setdefault(r["curve_id"], []).append(
+                [float(r["wu"]), float(r["CL"]), float(r["p524"]), float(r["p630"]), float(r["p748"])]
+            )
+        data = {k: np.array(v, dtype=float) for k, v in grouped_reload.items()}
     return data
 
 
@@ -228,7 +234,6 @@ def load_or_cache_nearfield() -> dict[str, np.ndarray] | None:
             "u": u[mask].astype(np.float32),
         }
         np.savez_compressed(cache_npz, **out)
-        return out
     if cache_npz.exists():
         with np.load(cache_npz) as z:
             return {k: np.array(z[k], dtype=np.float64) for k in ("xc", "yc", "mach", "u")}

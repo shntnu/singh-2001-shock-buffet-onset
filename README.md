@@ -31,20 +31,20 @@ Requires `cmake`, a C++20 compiler (`g++` with OpenMP), [`uv`](https://docs.astr
 Every workflow runs via a **single `make` command** (run `make help` for all options):
 
 ```bash
-# 1. Build solver(s) & run all 41 automated pytest verification gates (~80s)
+# 1. Build solver(s) & run all 41 automated pytest verification gates (~80s on 4 vCPUs)
 make verify
 
-# 2. Regenerate all 18 PNG figures from tracked data caches (clean-checkout safe, ~10s)
+# 2. Regenerate all 18 PNG figures from tracked data caches (clean-checkout safe, ~20s)
 make figures
 
-# 3. Run any single .cfg case (auto-builds solver & stages 321x65 C-grid if absent, ~5s-3m)
+# 3. Run any single .cfg case or quick M=0.725 buffet onset ramp (auto-builds & stages 321x65 C-grid)
 make run-cfg CFG=experiments/phase2_steady/configs/s1_m0725_a35.cfg
-make run-cfg CFG=experiments/phase3_buffet/configs/m0725_2lv_cwk025.cfg ARGS="--alpha_sweep 4.7,4.8 --max_cycles 400"
+make quick-buffet-m0725   # Warm-started 3.5° -> ... -> 4.7° -> 4.8° onset check (~38s -> build/quick_m0725)
 
-# 4. Fast CFD validation runs
-make steady-baselines   # Phase 2 Martinelli-Jameson + Singh S1-S5 steady anchors (~2m)
-make nal-reference      # All 13 verbatim NAL Fortran 77 Figs. 1-7 reference cases (~35s)
-make buffet-sweeps      # Primary C++20 multi-Mach buffet-onset sweeps M=0.70..0.80 (~25m)
+# 4. Standalone CFD validation campaigns
+make nal-reference        # All 13 verbatim NAL Fortran 77 Figs. 1-7 reference cases (~3.3m)
+make steady-baselines     # Phase 2 Martinelli-Jameson + McDevitt + Singh S1-S5 steady anchors (~6.5m)
+make buffet-sweeps        # Primary C++20 multi-Mach buffet-onset sweeps M=0.70..0.80 (~25m)
 
 # 5. List open GitHub issues/work and dump thread <N> without stdout top-truncation
 gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open
