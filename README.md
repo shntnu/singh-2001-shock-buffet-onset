@@ -19,11 +19,11 @@ This repository implements from scratch a C++20 cell-centered finite-volume 2D c
 | **Phase 1** | Grid & solver fundamental gates | Positive cell volumes across all 4 MG levels, freestream preservation $< 10^{-14}$, $\alpha = 0^\circ$ turbulent symmetry $|C_L| = 0$, Blasius $C_f$ within $1.88\%$, Thomas–Salas inviscid & Swanson–Turkel $Re=5000$ laminar benchmarks, 5–7 order MG/SG equivalence. | [`docs/phase1-verification.md`](docs/phase1-verification.md) |
 | **Phase 2** | Steady pre-onset baselines & 99-run OFAT audit | Martinelli & Jameson (1988) `CCS-B` matched to $+1.80\%, +0.41\%, -0.10\%$ on $C_L$; steady local pressures matched to **`+1.63%`** ($M=0.775, 2.5^\circ, x=0.524$) and **`+0.21%`** ($M=0.800, 1.4^\circ, x=0.748$); uniform $+0.033\text{–}0.036$ ($\sim 0.18^\circ$) lift offset vs. Singh attributed via 99-run OFAT matrix while matching McDevitt & Okuno free-air $C_n$. | [`docs/phase2-validation.md`](docs/phase2-validation.md) |
 | **Phase 3** | Mechanism resolution, Figs. 1–8 & operator invariance | Showed Swanson–Radespiel $C_{wk}=1.0$ suppresses buffet completely across all Mach numbers while original BL $C_{wk}=0.25$ (`2L-V` & `1L-SG`) reproduces monotonic onset across $M_\infty \in [0.70, 0.80]$ (**exact $4.8^\circ$ at $M=0.725$**, $3.0^\circ\text{–}3.1^\circ$ vs. $2.9^\circ$ at $0.775$, $2.0^\circ\text{–}2.2^\circ$ inside exp. $[1.46^\circ, 2.26^\circ]$ vs. $1.6^\circ$ at $0.800$); audited discrete vs. parabolic BL peak chattering and operator invariance. | [`docs/phase3-buffet-reproduction.md`](docs/phase3-buffet-reproduction.md) |
-| **Phase 4 (Open)** | Independent audit & follow-up work packages (`WP1`–`WP4`) | Active multi-session review & execution plan on **[GitHub Issue #1](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/1)** tracking open scientific questions (`[S1]`–`[S3]`: 4-level MG / post-onset $\Delta C_L$ scale, $R_{\text{far}}$ lift bound, long-horizon $M=0.800$ onset) and reproducibility/code fixes (`[B1]`–`[B4]`). | [Issue #1](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/1) |
+| **Ongoing** | Independent audits & follow-up investigations | Active multi-session scientific reviews, bug tracking, and follow-up work packages are coordinated on **[GitHub Issues](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues)**. | [Open Issues](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues) |
 
 ---
 
-## Quickstart (Build, Test & Regenerate Figures)
+## Quickstart (Build, Test & Inspect Active Issues)
 
 Requires `cmake`, a C++20 compiler (`g++` with OpenMP), and [`uv`](https://docs.astral.sh/uv/):
 
@@ -34,11 +34,12 @@ uv sync
 # 2. Build the C++20 RANS solver into gitignored build/singh_ns
 cmake -S src -B build && cmake --build build -j4
 
-# 3. Run all 28 automated Phase 1, Phase 2, and Phase 3 verification tests
+# 3. Run all automated verification tests
 OMP_NUM_THREADS=4 uv run pytest -v
 
-# 4. Read the active multi-session audit & Phase 4 action plan (dump to file to avoid stdout truncation)
-mkdir -p build && gh issue view 1 -R shntnu/singh-2001-shock-buffet-onset --comments > build/issue_1.md
+# 4. List open review/work issues and dump an active thread <N> to file (avoids stdout top-truncation)
+gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open
+mkdir -p build && gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset --comments > build/issue_<N>.md
 ```
 
 To re-run the full CFD campaigns from scratch into `build/` and regenerate all figures:
