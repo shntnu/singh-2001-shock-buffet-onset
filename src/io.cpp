@@ -173,6 +173,23 @@ void write_restart(const std::string& path, const Grid& g, const Config& cfg,
         }
         out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(double)));
     }
+    if (st.has_bdf_history && st.W_nm1.ni == g.ni && st.W_nm1.nj == g.nj) {
+        const char bdf_magic[8] = {'S','G','H','B','D','F','0','2'};
+        out.write(bdf_magic, 8);
+        int32_t step_off = static_cast<int32_t>(st.bdf_step_offset);
+        out.write(reinterpret_cast<const char*>(&step_off), sizeof(step_off));
+        double t_star = st.bdf_t_star;
+        out.write(reinterpret_cast<const char*>(&t_star), sizeof(t_star));
+        for (int k = 0; k < 4; ++k) {
+            size_t pos = 0;
+            for (int j = 0; j < g.nj; ++j) {
+                for (int i = 0; i < g.ni; ++i) {
+                    buf[pos++] = st.W_nm1(k, i, j);
+                }
+            }
+            out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(double)));
+        }
+    }
 }
 
 void read_restart(const std::string& path, const Grid& g, LevelState& st) {
@@ -203,6 +220,32 @@ void read_restart(const std::string& path, const Grid& g, LevelState& st) {
                 st.W(k, i, j) = buf[pos++];
             }
         }
+    }
+
+    st.has_bdf_history = false;
+    st.bdf_step_offset = 0;
+    st.bdf_t_star = 0.0;
+    char bdf_magic[8];
+    if (in.read(bdf_magic, 8) && std::memcmp(bdf_magic, "SGHBDF02", 8) == 0) {
+        int32_t step_off = 0;
+        double t_star = 0.0;
+        in.read(reinterpret_cast<char*>(&step_off), sizeof(step_off));
+        in.read(reinterpret_cast<char*>(&t_star), sizeof(t_star));
+        st.W_nm1.resize(g.ni, g.nj);
+        for (int k = 0; k < 4; ++k) {
+            in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size() * sizeof(double)));
+            if (!in) throw std::runtime_error("Truncated SGHBDF02 trailer in restart file: " + path);
+            size_t pos = 0;
+            for (int j = 0; j < g.nj; ++j) {
+                for (int i = 0; i < g.ni; ++i) {
+                    st.W_nm1(k, i, j) = buf[pos++];
+                }
+            }
+        }
+        st.W_n.copy_from(st.W);
+        st.has_bdf_history = true;
+        st.bdf_step_offset = step_off;
+        st.bdf_t_star = t_star;
     }
 }
 

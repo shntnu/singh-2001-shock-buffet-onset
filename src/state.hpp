@@ -125,6 +125,15 @@ struct LevelState {
     Field4 dW;        // Scaled RK increment / smoothed update / prolongated correction
     Field4 R_tot;     // Stored total residual for restriction
 
+    // Physical dual-time BDF1/BDF2 history fields (WP4.2)
+    Field4 W_n;       // Previous physical step W^n (allocated on fine level 0 when needed)
+    Field4 W_nm1;     // Two-steps-ago state W^{n-1}
+    Field4 S_bdf;     // Cell-wise BDF source (-W^n for BDF1; -2*W^n + 0.5*W^{n-1} for BDF2)
+    double bdf_coeff = 0.0;      // 0.0 = steady/pseudo-time, 1.0 = BDF1, 1.5 = BDF2
+    bool has_bdf_history = false;// true once W_n and W_nm1 hold valid two-step BDF2 states
+    int bdf_step_offset = 0;     // physical step index restored from .sav trailer
+    double bdf_t_star = 0.0;     // physical time t* restored from .sav trailer
+
     // Face buffers for race-free OpenMP flux assembly
     FaceField4 F_xi;  // (ni + 1) x nj
     FaceField4 F_eta; // ni x (nj + 1)
@@ -172,6 +181,11 @@ struct LevelState {
         P_mg.resize(ni, nj);
         dW.resize(ni, nj);
         R_tot.resize(ni, nj);
+        S_bdf.resize(ni, nj);
+        bdf_coeff = 0.0;
+        has_bdf_history = false;
+        bdf_step_offset = 0;
+        bdf_t_star = 0.0;
 
         F_xi.resize(ni + 1, nj);
         F_eta.resize(ni, nj + 1);

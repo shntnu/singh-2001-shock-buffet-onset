@@ -253,8 +253,11 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
     const bool coarse_use_2nd = (cfg.coarse_dissipation == "fixed_2nd");
     const bool fine_active_viscous = cfg.viscous && (!fine_is_coarse || cfg.mg_coarse_viscous);
     const bool coarse_active_viscous = cfg.viscous && cfg.mg_coarse_viscous;
+    const bool dual_active = (cfg.dual_time_dt > 0.0 && fst.bdf_coeff > 0.0);
+    const double inv_dt_phys = dual_active ? (1.0 / cfg.dual_time_dt) : 0.0;
+    cst.bdf_coeff = dual_active ? fst.bdf_coeff : 0.0;
 
-    // 1. Evaluate exact fine-grid total residual R_tot = Qc + Qv - D (+ P_mg if fine_is_coarse)
+    // 1. Evaluate exact fine-grid total residual R_tot = Qc + Qv - D (+ P_mg) (+ Omega/dt* * (c_bdf*W + S_bdf))
     update_thermodynamics_interior(fg, cfg, fst);
     apply_boundary_conditions(fg, cfg, fst, cl_vortex);
     compute_convective_flux(fg, cfg, fst);
@@ -269,15 +272,17 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
     #pragma omp parallel for schedule(static)
     for (int j = 0; j < fg.nj; ++j) {
         for (int i = 0; i < fg.ni; ++i) {
+            const double vol_rate = fg.vol(i, j) * inv_dt_phys;
             for (int k = 0; k < 4; ++k) {
                 double r = fst.Qc(k, i, j) + fst.Qv(k, i, j) - fst.D(k, i, j);
                 if (fine_is_coarse) r += fst.P_mg(k, i, j);
+                if (dual_active) r += vol_rate * (fst.bdf_coeff * fst.W(k, i, j) + fst.S_bdf(k, i, j));
                 fst.R_tot(k, i, j) = r;
             }
         }
     }
 
-    // 2. Volume-weighted state restriction, flux-integral residual summation, simple 4-cell mu_t avg
+    // 2. Volume-weighted state & S_bdf restriction, flux-integral residual summation, simple 4-cell mu_t avg
     #pragma omp parallel for schedule(static)
     for (int J = 0; J < cg.nj; ++J) {
         for (int I = 0; I < cg.ni; ++I) {
@@ -296,6 +301,10 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
 
                 cst.R_tot(k, I, J) = fst.R_tot(k, fi0, fj0) + fst.R_tot(k, fi0 + 1, fj0)
                                    + fst.R_tot(k, fi0, fj0 + 1) + fst.R_tot(k, fi0 + 1, fj0 + 1);
+                if (dual_active) {
+                    cst.S_bdf(k, I, J) = (v00 * fst.S_bdf(k, fi0, fj0) + v10 * fst.S_bdf(k, fi0 + 1, fj0)
+                                        + v01 * fst.S_bdf(k, fi0, fj0 + 1) + v11 * fst.S_bdf(k, fi0 + 1, fj0 + 1)) * inv_vc;
+                }
             }
 
             cst.mu_t(I, J) = 0.25 * (fst.mu_t(fi0, fj0) + fst.mu_t(fi0 + 1, fj0)
@@ -304,7 +313,7 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
     }
     sync_ghost_mu_t(cg, cst);
 
-    // 3. Evaluate coarse residual R_{2h}(W_{2h}^{(0)}) and form FAS forcing P_{2h} = R_restr - R_{2h}(W_{2h}^{(0)})
+    // 3. Evaluate coarse residual R*_{2h}(W_{2h}^{(0)}) and form FAS forcing P_{2h} = R_restr - R*_{2h}(W_{2h}^{(0)})
     update_thermodynamics_interior(cg, cfg, cst);
     apply_boundary_conditions(cg, cfg, cst, cl_vortex);
     compute_convective_flux(cg, cfg, cst);
@@ -319,8 +328,12 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
     #pragma omp parallel for schedule(static)
     for (int J = 0; J < cg.nj; ++J) {
         for (int I = 0; I < cg.ni; ++I) {
+            const double vol_rate_c = cg.vol(I, J) * inv_dt_phys;
             for (int k = 0; k < 4; ++k) {
-                const double r_coarse0 = cst.Qc(k, I, J) + cst.Qv(k, I, J) - cst.D(k, I, J);
+                double r_coarse0 = cst.Qc(k, I, J) + cst.Qv(k, I, J) - cst.D(k, I, J);
+                if (dual_active) {
+                    r_coarse0 += vol_rate_c * (cst.bdf_coeff * cst.W(k, I, J) + cst.S_bdf(k, I, J));
+                }
                 cst.P_mg(k, I, J) = cst.R_tot(k, I, J) - r_coarse0;
             }
         }

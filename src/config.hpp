@@ -90,6 +90,12 @@ struct Config {
     double bl_relax = 1.0;                   // WP3.2: mu_t under-relaxation factor omega in (0, 1] (default 1.0)
     double bl_freeze_after_wu = 0.0;         // WP3.2: if > 0, freeze mu_t once fine-grid WU >= threshold (default 0.0)
 
+    // Physical dual-time stepping (WP4.2: Jameson 1991 / Melson-Sanetrik-Atkins 1993 BDF2)
+    double dual_time_dt = 0.0;               // dimensionless physical step dt* = dt * U_inf / c (0 = pseudo-time mode)
+    int physical_steps = 0;                  // number of physical time steps when dual_time_dt > 0
+    int inner_cycles = 25;                   // max inner FAS/RK5 pseudo-time cycles per physical step
+    double inner_res_tol = 1e-4;             // optional inner dual-residual relative convergence tolerance
+
     // Stopping & logging controls
     int max_cycles = 200;
     double max_wu = 0.0;                     // if > 0, stop once exact WU >= max_wu

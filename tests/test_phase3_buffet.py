@@ -281,12 +281,18 @@ def test_phase3_figures_and_configs_present() -> None:
         "fig7_m0800_buffet_onset.png",
         "fig8_buffet_onset_boundary.png",
         "phase3_operator_and_mechanism_audit.png",
+        "phase4_wp2_wp4_synthesis.png",
     ]
     for fname in expected_figs:
         fpath = FIG_DIR / fname
         assert fpath.exists() and fpath.stat().st_size > 50_000, f"Missing or empty figure: {fpath}"
 
-    for csv_name in ("fig1_to_fig7_timeseries.csv", "m0725_a540_surface_phases.csv", "pilot_m0725_timeseries.csv"):
+    for csv_name in (
+        "fig1_to_fig7_timeseries.csv",
+        "m0725_a540_surface_phases.csv",
+        "pilot_m0725_timeseries.csv",
+        "urans_m0725_timeseries.csv",
+    ):
         cpath = EXP_DIR / csv_name
         assert cpath.exists() and cpath.stat().st_size > 10_000, f"Missing plot cache CSV: {cpath}"
 
@@ -302,7 +308,7 @@ def test_phase3_figures_and_configs_present() -> None:
 
 
 def test_clean_checkout_lossless_plot_regeneration(tmp_path: Path) -> None:
-    """Verify [B1]: all Phase 2 & Phase 3 plot scripts regenerate figures cleanly when build/ is absent."""
+    """Verify [B1]: all Phase 2, Phase 3 & Phase 4 plot scripts regenerate figures cleanly when build/ is absent."""
     empty_runs = tmp_path / "absent_build_runs"
     out_figs = tmp_path / "regen_figures"
     out_figs.mkdir(parents=True, exist_ok=True)
@@ -311,6 +317,7 @@ def test_clean_checkout_lossless_plot_regeneration(tmp_path: Path) -> None:
         [sys.executable, str(REPO_ROOT / "figures" / "plot_phase2_validation.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
         [sys.executable, str(REPO_ROOT / "figures" / "plot_phase3_singh_figures.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
         [sys.executable, str(EXP_DIR / "analyze_pilot_m0725.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
+        [sys.executable, str(REPO_ROOT / "figures" / "plot_phase4_synthesis.py"), "--fig-dir", str(out_figs), "--runs-dir", str(empty_runs)],
     ]
     for cmd in scripts:
         proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=True)
@@ -332,6 +339,7 @@ def test_clean_checkout_lossless_plot_regeneration(tmp_path: Path) -> None:
         "fig7_m0800_buffet_onset.png",
         "fig8_buffet_onset_boundary.png",
         "phase3_operator_and_mechanism_audit.png",
+        "phase4_wp2_wp4_synthesis.png",
     ]
     for fname in all_expected:
         regen_p = out_figs / fname
@@ -600,6 +608,145 @@ def test_wp3_nal_dlr_mechanism_matrix_m0725() -> None:
     assert float(c1[4.8]["dCL_Q4_ptp"]) > float(c2[4.8]["dCL_Q4_ptp"]) > float(c3[4.8]["dCL_Q4_ptp"]) > float(c4[4.8]["dCL_Q4_ptp"])
     assert float(c4[4.7]["dCL_Q4_ptp"]) < 3e-4 and float(c4[4.8]["dCL_Q4_ptp"]) < 6e-3
     assert float(c4[4.7]["CL_mean_Q4"]) > float(c4[4.8]["CL_mean_Q4"]) > float(c4[5.0]["CL_mean_Q4"]) > float(c4[5.4]["CL_mean_Q4"])
+
+
+def test_wp4_fine_grid_641x129_metrics_and_critical_state_invariance() -> None:
+    """Verify WP4.1 ([E3]): 641x129 grid positivity/orthogonality gates and critical pre-onset CL/p*/xs invariance."""
+    _, _, diag = generate_cgrid(
+        n_af=192,
+        n_wake=128,
+        n_eta=128,
+        y1=2.5e-6,
+        r_far=15.0,
+        te_mode="mod_x4",
+        dist_mode="vinokur",
+        ds_le=0.00075,
+        ds_te=0.0010,
+    )
+    for lv in range(4):
+        assert float(diag["multigrid_levels"][lv]["min_area"]) > 0.0
+        assert int(diag["multigrid_levels"][lv]["n_nonpositive_cells"]) == 0
+    assert float(diag["wake_cut_max_error"]) < 1e-14
+    assert float(diag["mirror_sym_x_max_error"]) < 1e-14
+    assert float(diag["mirror_sym_y_max_error"]) < 1e-14
+    assert float(diag["bl_min_angle_deg"]) > 80.0
+
+    rows = {float(r["alpha_deg"]): r for r in _read_csv(EXP_DIR / "fine_grid_641x129_m0725.csv")}
+    assert len(rows) == 10
+
+    # Steady baseline S1 (3.50 deg) settles cleanly within ~1.8% of 321x65
+    assert rows[3.5]["status"] == "damped" and float(rows[3.5]["dCL_Q4_raw_ptp"]) < 1e-3
+    assert abs(float(rows[3.5]["CL_mean"]) - float(rows[3.5]["CL_321x65"])) / float(rows[3.5]["CL_321x65"]) < 0.02
+
+    # Critical pre-onset state at 4.40 deg decays (Q4 < 5e-3) and matches 321x65 critical CL/p*/xs before 4.50 deg buffet
+    assert rows[4.4]["status"] != "buffet" and float(rows[4.4]["dCL_Q4_raw_ptp"]) < 5e-3
+    assert float(rows[4.4]["dCL_Q4_raw_ptp"]) < float(rows[4.4]["dCL_Q3_ptp"])
+    assert abs(float(rows[4.4]["CL_mean"]) - 0.6695) / 0.6695 < 0.012
+    assert abs(float(rows[4.4]["p524_mean"]) - 1.1395) / 1.1395 < 0.002
+    assert abs(float(rows[4.4]["xs_sonic_end"]) - 0.4395) < 0.010
+
+    assert rows[4.5]["status"] == "buffet" and float(rows[4.5]["dCL_ptp"]) > 0.12
+    assert int(rows[4.5]["n_periods_win"]) >= 2
+
+
+def test_wp4_bdf2_physical_dual_time_urans_and_live_verification(tmp_path: Path) -> None:
+    """Verify WP4.2 ([E3], [P3-AGY-d6278752], [P3-AGY-f69b18c2]): live BDF2 symmetry/restart equivalence & URANS matrix."""
+    solver = _ensure_solver_built()
+    grid_path = tmp_path / "cgrid_129x33_urans.x"
+    X, Y, _ = generate_cgrid(n_af=48, n_wake=16, n_eta=32, y1=2e-5, r_far=15.0)
+    write_binary_grid(grid_path, X, Y, n_wake=16, grid_type="cgrid")
+
+    # 1. Live alpha=0 BDF2 dual-time machine symmetry
+    sym_dir = tmp_path / "urans_sym"
+    subprocess.run(
+        [
+            str(solver),
+            "--grid", str(grid_path),
+            "--out_dir", str(sym_dir),
+            "--mach", "0.725",
+            "--alpha", "0.0",
+            "--reynolds", "1.0e7",
+            "--mg_levels", "2",
+            "--mg_cycle", "V",
+            "--mg_coarse_viscous", "false",
+            "--fmg", "false",
+            "--dual_time_dt", "0.10",
+            "--physical_steps", "4",
+            "--inner_cycles", "8",
+            "--print_every", "0",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+    ph_sym = np.loadtxt(sym_dir / "phys_history.csv", delimiter=",", skiprows=1)
+    assert ph_sym.shape[0] == 4
+    assert int(ph_sym[0, 3]) == 1 and int(ph_sym[1, 3]) == 2  # BDF1 startup -> BDF2
+    assert abs(float(ph_sym[-1, 8])) < 1e-13 and abs(float(ph_sym[-1, 12])) < 1e-13
+
+    # 2. Live bit-exact SGHBDF02 restart continuation equivalence (4 steps vs 2 + 2 steps at alpha=3.5 deg)
+    full_dir = tmp_path / "urans_full4"
+    seg1_dir = tmp_path / "urans_seg1"
+    seg2_dir = tmp_path / "urans_seg2"
+    base_args = [
+        str(solver),
+        "--grid", str(grid_path),
+        "--mach", "0.725",
+        "--alpha", "3.5",
+        "--reynolds", "1.0e7",
+        "--mg_levels", "2",
+        "--mg_cycle", "V",
+        "--mg_coarse_viscous", "false",
+        "--fmg", "false",
+        "--dual_time_dt", "0.10",
+        "--inner_cycles", "6",
+        "--inner_res_tol", "0.0",
+        "--print_every", "0",
+    ]
+    subprocess.run([*base_args, "--out_dir", str(full_dir), "--physical_steps", "4"], cwd=REPO_ROOT, check=True)
+    subprocess.run([*base_args, "--out_dir", str(seg1_dir), "--physical_steps", "2"], cwd=REPO_ROOT, check=True)
+    subprocess.run(
+        [*base_args, "--restart", str(seg1_dir / "restart.sav"), "--out_dir", str(seg2_dir), "--physical_steps", "2"],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+    ph_full = np.loadtxt(full_dir / "phys_history.csv", delimiter=",", skiprows=1)
+    ph_seg2 = np.loadtxt(seg2_dir / "phys_history.csv", delimiter=",", skiprows=1)
+    assert int(ph_seg2[0, 3]) == 2  # resumed directly in BDF2 order 2!
+    assert abs(float(ph_full[-1, 1]) - float(ph_seg2[-1, 1])) < 1e-14
+    assert abs(float(ph_full[-1, 8]) - float(ph_seg2[-1, 8])) < 1e-13
+    assert abs(float(ph_full[-1, 9]) - float(ph_seg2[-1, 9])) < 1e-13
+
+    # 3. Quantitative verification of WP4.2 M=0.725 physical URANS campaign
+    u_rows = {r["case_id"]: r for r in _read_csv(EXP_DIR / "urans_dual_time_m0725.csv")}
+    assert len(u_rows) == 6
+
+    a47 = u_rows["URANS_cwk025_a4.70_dt0.10"]
+    a48 = u_rows["URANS_cwk025_a4.80_dt0.10"]
+    a50_10 = u_rows["URANS_cwk025_a5.00_dt0.10"]
+    a50_05 = u_rows["URANS_cwk025_a5.00_dt0.05"]
+    cwk1_48 = u_rows["URANS_cwk100_a4.80_dt0.10"]
+    cwk1_50 = u_rows["URANS_cwk100_a5.00_dt0.10"]
+
+    # Exact 0.1-deg onset correspondence (4.70 damped -> 4.80 sustained physical buffet)
+    assert a47["status"] == "damped" and float(a47["dCL_ptp"]) < 5e-4
+    assert abs(float(a47["CL_mean"]) - 0.6695) < 0.001
+    assert a48["status"] == "buffet" and float(a48["dCL_ptp"]) > 0.12 and int(a48["n_periods_win"]) >= 2
+    assert 0.25 <= float(a48["f_bar_tp2485"]) <= 0.36
+
+    # Temporal dt* = 0.10 vs 0.05 convergence at alpha = 5.00 deg
+    assert a50_10["status"] == "buffet" and a50_05["status"] == "buffet"
+    assert int(a50_10["n_periods_win"]) >= 2 and int(a50_05["n_periods_win"]) >= 2
+    assert abs(float(a50_10["CL_mean"]) - float(a50_05["CL_mean"])) / float(a50_05["CL_mean"]) < 0.025
+    assert abs(float(a50_10["CL_max"]) - float(a50_05["CL_max"])) / float(a50_05["CL_max"]) < 0.005
+    assert abs(float(a50_10["dCL_ptp"]) - float(a50_05["dCL_ptp"])) / float(a50_05["dCL_ptp"]) < 0.035
+    assert abs(float(a50_10["p524_mean"]) - float(a50_05["p524_mean"])) / float(a50_05["p524_mean"]) < 0.010
+    assert 0.28 <= float(a50_10["f_bar_tp2485"]) < float(a50_05["f_bar_tp2485"]) <= 0.40
+    assert float(a50_05["median_res_dual_end"]) < float(a50_10["median_res_dual_end"])
+
+    # Swanson-Radespiel C_wk = 1.0 suppresses physical URANS shock buffet as well
+    assert cwk1_48["status"] == "damped" and float(cwk1_48["dCL_ptp"]) < 5e-4
+    assert cwk1_50["status"] == "damped" and float(cwk1_50["dCL_ptp"]) < 1e-3
+
 
 
 

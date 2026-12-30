@@ -85,7 +85,14 @@ void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st,
             if (cfg.viscous) {
                 const double rho = st.W(0, i, j);
                 double mut_dt = st.mu_t(i, j);
-                if (j == 0 && g.is_wake_cell(i)) {
+                if (cfg.dual_time_dt > 0.0) {
+                    double mut_bot = mut_dt;
+                    if (j > 0 || g.is_wake_cell(i)) {
+                        mut_bot = 0.5 * (mut_dt + st.mu_t(i, j - 1));
+                    }
+                    const double mut_top = (j + 1 < nj) ? (0.5 * (mut_dt + st.mu_t(i, j + 1))) : mut_dt;
+                    mut_dt = std::max(mut_dt, 0.5 * (mut_bot + mut_top));
+                } else if (j == 0 && g.is_wake_cell(i)) {
                     mut_dt = std::max(mut_dt, 0.25 * (mut_dt + st.mu_t(i, -1)));
                 }
                 const double diff = (gamma_over_Re / rho) * (st.mu_l(i, j) * inv_Pr + mut_dt * inv_Prt);
@@ -96,13 +103,18 @@ void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st,
 
             st.dt(i, j) = cfl * vol / (lxi + leta + cv * lv_sum);
 
-            // Variable-coefficient Martinelli IRS weights (Singh 1995/1999; Swanson & Radespiel 1991 Eq. 29)
+            // Variable-coefficient Martinelli IRS weights (Singh 1995/1999; Swanson & Radespiel 1991 Eq. 29;
+            // bounded by minimum RK5 stage factor alpha_2 = 1/6 so effective CFL <= CFL* at all 5 stages)
+            double local_cfl_ratio = cfl_ratio;
+            if (cfg.dual_time_dt > 0.0 && st.bdf_coeff > 0.0) {
+                local_cfl_ratio /= (1.0 + (1.0 / 6.0) * st.bdf_coeff * st.dt(i, j) / cfg.dual_time_dt);
+            }
             const double lsum = lxi + leta;
             const double phi_xi = 1.0 + std::pow(leta / lxi, sigma);
             const double phi_eta = 1.0 + std::pow(lxi / leta, sigma);
 
-            const double r_xi = cfl_ratio * (lxi / lsum) * phi_xi;
-            const double r_eta = cfl_ratio * (leta / lsum) * phi_eta;
+            const double r_xi = local_cfl_ratio * (lxi / lsum) * phi_xi;
+            const double r_eta = local_cfl_ratio * (leta / lsum) * phi_eta;
 
             st.eps_xi(i, j) = std::max(0.0, 0.25 * (r_xi * r_xi - 1.0));
             st.eps_eta(i, j) = std::max(0.0, 0.25 * (r_eta * r_eta - 1.0));
@@ -258,6 +270,8 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
     const double max_rel = cfg.mg_max_rel_change;
 
     const bool active_viscous = cfg.viscous && (!is_coarse_level || cfg.mg_coarse_viscous);
+    const bool dual_active = (cfg.dual_time_dt > 0.0 && st.bdf_coeff > 0.0);
+    const double inv_dt_phys = dual_active ? (1.0 / cfg.dual_time_dt) : 0.0;
 
     // Stage 0 preparation: save W0, evaluate viscous flux Qv(W0), spectral radii, dt, IRS weights
     update_thermodynamics_interior(g, cfg, st);
@@ -307,38 +321,55 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
             }
         }
 
-        // Optional exact stage-0 volume-normalized PDE residual RMS (||R / Omega||_2, i.e., RMS(dW/dt))
+        // Optional exact stage-0 PDE residual norm:
+        //   - steady/pseudo-time mode (!dual_active): unweighted cell RMS(||R / Omega||_2)
+        //   - physical dual-time mode (dual_active): volume-weighted L2(Omega) norm sqrt(sum(Omega * (R*/Omega)^2) / sum(Omega))
         if (m == 0 && out_stage0_res_l2 != nullptr) {
             double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+            double w_tot = 0.0;
             for (int j = 0; j < nj; ++j) {
                 for (int i = 0; i < ni; ++i) {
-                    const double inv_v = 1.0 / g.vol(i, j);
-                    const double r0 = (st.Qc(0, i, j) + st.Qv(0, i, j) - st.D(0, i, j)) * inv_v;
-                    const double r1 = (st.Qc(1, i, j) + st.Qv(1, i, j) - st.D(1, i, j)) * inv_v;
-                    const double r2 = (st.Qc(2, i, j) + st.Qv(2, i, j) - st.D(2, i, j)) * inv_v;
-                    const double r3 = (st.Qc(3, i, j) + st.Qv(3, i, j) - st.D(3, i, j)) * inv_v;
-                    s0 += r0 * r0;
-                    s1 += r1 * r1;
-                    s2 += r2 * r2;
-                    s3 += r3 * r3;
+                    const double vol = g.vol(i, j);
+                    const double inv_v = 1.0 / vol;
+                    double r0 = (st.Qc(0, i, j) + st.Qv(0, i, j) - st.D(0, i, j)) * inv_v;
+                    double r1 = (st.Qc(1, i, j) + st.Qv(1, i, j) - st.D(1, i, j)) * inv_v;
+                    double r2 = (st.Qc(2, i, j) + st.Qv(2, i, j) - st.D(2, i, j)) * inv_v;
+                    double r3 = (st.Qc(3, i, j) + st.Qv(3, i, j) - st.D(3, i, j)) * inv_v;
+                    if (dual_active) {
+                        r0 += inv_dt_phys * (st.bdf_coeff * st.W0(0, i, j) + st.S_bdf(0, i, j));
+                        r1 += inv_dt_phys * (st.bdf_coeff * st.W0(1, i, j) + st.S_bdf(1, i, j));
+                        r2 += inv_dt_phys * (st.bdf_coeff * st.W0(2, i, j) + st.S_bdf(2, i, j));
+                        r3 += inv_dt_phys * (st.bdf_coeff * st.W0(3, i, j) + st.S_bdf(3, i, j));
+                    }
+                    const double wt = dual_active ? vol : 1.0;
+                    s0 += wt * r0 * r0;
+                    s1 += wt * r1 * r1;
+                    s2 += wt * r2 * r2;
+                    s3 += wt * r3 * r3;
+                    w_tot += wt;
                 }
             }
-            const double inv_n = 1.0 / static_cast<double>(ni * nj);
-            (*out_stage0_res_l2)[0] = std::sqrt(s0 * inv_n);
-            (*out_stage0_res_l2)[1] = std::sqrt(s1 * inv_n);
-            (*out_stage0_res_l2)[2] = std::sqrt(s2 * inv_n);
-            (*out_stage0_res_l2)[3] = std::sqrt(s3 * inv_n);
+            const double inv_w = 1.0 / std::max(w_tot, 1e-30);
+            (*out_stage0_res_l2)[0] = std::sqrt(s0 * inv_w);
+            (*out_stage0_res_l2)[1] = std::sqrt(s1 * inv_w);
+            (*out_stage0_res_l2)[2] = std::sqrt(s2 * inv_w);
+            (*out_stage0_res_l2)[3] = std::sqrt(s3 * inv_w);
         }
 
-        // Build scaled RK stage increment: dW = alpha_m * (dt / vol) * (Qc + Qv - D + P_mg)
+        // Build scaled RK stage increment with Melson-Sanetrik-Atkins (1993) point-implicit BDF denominator
         const double am = alpha[m];
         #pragma omp parallel for schedule(static)
         for (int j = 0; j < nj; ++j) {
             for (int i = 0; i < ni; ++i) {
-                const double fac = am * st.dt(i, j) / g.vol(i, j);
+                const double vol = g.vol(i, j);
+                const double dt_tau = st.dt(i, j);
+                const double dual_denom = dual_active ? (1.0 + am * st.bdf_coeff * dt_tau * inv_dt_phys) : 1.0;
+                const double fac = (am * dt_tau / vol) / dual_denom;
+                const double vol_rate = vol * inv_dt_phys;
                 for (int k = 0; k < 4; ++k) {
                     double res = st.Qc(k, i, j) + st.Qv(k, i, j) - st.D(k, i, j);
                     if (is_coarse_level) res += st.P_mg(k, i, j);
+                    if (dual_active) res += vol_rate * (st.bdf_coeff * st.W0(k, i, j) + st.S_bdf(k, i, j));
                     st.dW(k, i, j) = fac * res;
                 }
             }
