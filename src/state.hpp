@@ -133,6 +133,7 @@ struct LevelState {
     Field2D p;
     Field2D mu_l;
     Field2D mu_t;
+    Field2D mu_t_prev; // WP3.2: previous eddy-viscosity field for under-relaxation blending
     Field2D lam_xi;
     Field2D lam_eta;
     Field2D Lam_xi;   // Martinelli scaled spectral radius
@@ -154,9 +155,11 @@ struct LevelState {
     std::vector<double> tau_wx;
     std::vector<double> tau_wy;
 
-    // Diagnostic counters for relative-change limiter hits (WP1 / [B2])
+    // Diagnostic counters for relative-change limiter hits (WP1 / [B2]) and BL update seeding (WP3.2)
     long long rel_clips = 0;
     long long prolong_clips = 0;
+    bool has_mut = false;
+    long long bl_eval_cycles = 0;
 
     void allocate(int ni, int nj) {
         W.resize(ni, nj);
@@ -176,6 +179,7 @@ struct LevelState {
         p.resize(ni, nj);
         mu_l.resize(ni, nj, 1.0);
         mu_t.resize(ni, nj, 0.0);
+        mu_t_prev.resize(ni, nj, 0.0);
         lam_xi.resize(ni, nj);
         lam_eta.resize(ni, nj);
         Lam_xi.resize(ni, nj);
@@ -196,6 +200,8 @@ struct LevelState {
         tau_wy.assign(static_cast<size_t>(ni), 0.0);
         rel_clips = 0;
         prolong_clips = 0;
+        has_mut = false;
+        bl_eval_cycles = 0;
     }
 };
 

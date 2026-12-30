@@ -95,6 +95,8 @@ void MultigridSolver::init_all_freestream() {
     for (int l = 0; l < n_levels; ++l) {
         init_freestream(grids[l], cfg, levels[l]);
         levels[l].P_mg.fill(0.0);
+        levels[l].has_mut = false;
+        levels[l].bl_eval_cycles = 0;
     }
 }
 
@@ -105,6 +107,8 @@ double MultigridSolver::run_fmg_startup() {
     // Start at coarsest level n_levels - 1, march up to level 1, then prolongate to level 0
     init_freestream(grids[n_levels - 1], cfg, levels[n_levels - 1]);
     levels[n_levels - 1].P_mg.fill(0.0);
+    levels[n_levels - 1].has_mut = false;
+    levels[n_levels - 1].bl_eval_cycles = 0;
 
     for (int active = n_levels - 1; active >= 1; --active) {
         double wu_before = total_wu;
@@ -125,6 +129,8 @@ double MultigridSolver::run_fmg_startup() {
             cl_v = f.CL;
         }
         prolongate_state_fmg(active, active - 1, cl_v);
+        levels[active - 1].has_mut = false;
+        levels[active - 1].bl_eval_cycles = 0;
     }
 
     // Reset main fine-grid counters so fine-grid history starts cleanly at cycle=0, wu=0
@@ -135,13 +141,40 @@ double MultigridSolver::run_fmg_startup() {
 }
 
 std::array<double, 4> MultigridSolver::cycle(int finest_active, double cl_vortex, bool track_wu) {
-    // Update Baldwin-Lomax eddy viscosity once on the finest active level at the start of the cycle
+    // Update Baldwin-Lomax eddy viscosity on the finest active level at the start of the cycle
+    // (supporting WP3.2 multi-cycle lag K, under-relaxation omega with first-cycle unrelaxed seeding, and WU freeze)
     update_thermodynamics_interior(grids[finest_active], cfg, levels[finest_active]);
     apply_boundary_conditions(grids[finest_active], cfg, levels[finest_active], cl_vortex);
     if (cfg.viscous && cfg.turbulent) {
-        // Ensure pressure switch nu_xi is fresh for Degani-Schiff shock-foot guard
-        compute_pressure_switches(grids[finest_active], cfg, levels[finest_active]);
-        compute_baldwin_lomax(grids[finest_active], cfg, levels[finest_active]);
+        LevelState& fst = levels[finest_active];
+        const Grid& fg = grids[finest_active];
+        const int k_every = std::max(1, cfg.bl_update_every);
+        const bool frozen = (finest_active == 0 && fst.has_mut
+                             && cfg.bl_freeze_after_wu > 0.0
+                             && total_wu >= cfg.bl_freeze_after_wu);
+        const bool do_update = !fst.has_mut || (!frozen && (fst.bl_eval_cycles % k_every == 0));
+        if (do_update) {
+            const bool do_relax = fst.has_mut && (cfg.bl_relax > 0.0 && cfg.bl_relax < 1.0);
+            if (do_relax) {
+                fst.mu_t_prev = fst.mu_t;
+            }
+            // Ensure pressure switch nu_xi is fresh for Degani-Schiff shock-foot guard
+            compute_pressure_switches(fg, cfg, fst);
+            compute_baldwin_lomax(fg, cfg, fst);
+            if (do_relax) {
+                const double omega = cfg.bl_relax;
+                const double om1 = 1.0 - omega;
+                #pragma omp parallel for schedule(static)
+                for (int j = 0; j < fg.nj; ++j) {
+                    for (int i = 0; i < fg.ni; ++i) {
+                        fst.mu_t(i, j) = om1 * fst.mu_t_prev(i, j) + omega * fst.mu_t(i, j);
+                    }
+                }
+                sync_ghost_mu_t(fg, fst);
+            }
+            fst.has_mut = true;
+        }
+        ++fst.bl_eval_cycles;
     }
 
     levels[finest_active].P_mg.fill(0.0);
@@ -218,12 +251,18 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
     const bool fine_is_coarse = (fine_l > finest_active);
     const bool fine_use_2nd = (fine_is_coarse && cfg.coarse_dissipation == "fixed_2nd");
     const bool coarse_use_2nd = (cfg.coarse_dissipation == "fixed_2nd");
+    const bool fine_active_viscous = cfg.viscous && (!fine_is_coarse || cfg.mg_coarse_viscous);
+    const bool coarse_active_viscous = cfg.viscous && cfg.mg_coarse_viscous;
 
     // 1. Evaluate exact fine-grid total residual R_tot = Qc + Qv - D (+ P_mg if fine_is_coarse)
     update_thermodynamics_interior(fg, cfg, fst);
     apply_boundary_conditions(fg, cfg, fst, cl_vortex);
     compute_convective_flux(fg, cfg, fst);
-    compute_viscous_flux(fg, cfg, fst);
+    if (fine_active_viscous) {
+        compute_viscous_flux(fg, cfg, fst);
+    } else {
+        fst.Qv.fill(0.0);
+    }
     compute_spectral_radii(fg, cfg, fst);
     compute_dissipation(fg, cfg, fst, fst.D, fine_use_2nd);
 
@@ -263,12 +302,17 @@ void MultigridSolver::restrict_level(int fine_l, int coarse_l, int finest_active
                                    + fst.mu_t(fi0, fj0 + 1) + fst.mu_t(fi0 + 1, fj0 + 1));
         }
     }
+    sync_ghost_mu_t(cg, cst);
 
     // 3. Evaluate coarse residual R_{2h}(W_{2h}^{(0)}) and form FAS forcing P_{2h} = R_restr - R_{2h}(W_{2h}^{(0)})
     update_thermodynamics_interior(cg, cfg, cst);
     apply_boundary_conditions(cg, cfg, cst, cl_vortex);
     compute_convective_flux(cg, cfg, cst);
-    compute_viscous_flux(cg, cfg, cst);
+    if (coarse_active_viscous) {
+        compute_viscous_flux(cg, cfg, cst);
+    } else {
+        cst.Qv.fill(0.0);
+    }
     compute_spectral_radii(cg, cfg, cst);
     compute_dissipation(cg, cfg, cst, cst.D, coarse_use_2nd);
 

@@ -131,6 +131,8 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
     for (int l = 0; l < mg.n_levels; ++l) {
         mg.levels[l].rel_clips = 0;
         mg.levels[l].prolong_clips = 0;
+        mg.levels[l].has_mut = false;
+        mg.levels[l].bl_eval_cycles = 0;
     }
 
     // Open history CSV

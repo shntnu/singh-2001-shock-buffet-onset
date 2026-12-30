@@ -67,6 +67,8 @@ void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st,
     const double cfl = (is_coarse_level && cfg.mg_coarse_cfl > 0.0) ? cfg.mg_coarse_cfl : cfg.cfl;
     const double cfl_ratio = std::max(cfl, cfg.cfl) / cfg.cfl_star;
     const double sigma = cfg.sigma;
+    // Keep parabolic spectral-radius bound in coarse dt even when coarse Qv=0:
+    // prolongating dW_2h ~ dt_2h * R_restr into L0 wall/wake cells requires dt_2h bounded by Re_cell diffusion scale.
     const double cv = cfg.viscous ? cfg.cv_visc : 0.0;
     const double gamma_over_Re = cfg.gamma / cfg.reynolds;
     const double inv_Pr = 1.0 / cfg.prandtl;
@@ -255,12 +257,18 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
     const bool check_rel = (is_coarse_level || cfg.mg_rel_guard_fine) && (cfg.mg_max_rel_change > 0.0);
     const double max_rel = cfg.mg_max_rel_change;
 
+    const bool active_viscous = cfg.viscous && (!is_coarse_level || cfg.mg_coarse_viscous);
+
     // Stage 0 preparation: save W0, evaluate viscous flux Qv(W0), spectral radii, dt, IRS weights
     update_thermodynamics_interior(g, cfg, st);
     apply_boundary_conditions(g, cfg, st, cl_vortex);
     st.W0.copy_from(st.W);
 
-    compute_viscous_flux(g, cfg, st);
+    if (active_viscous) {
+        compute_viscous_flux(g, cfg, st);
+    } else {
+        st.Qv.fill(0.0);
+    }
     compute_spectral_radii(g, cfg, st);
     compute_timestep_and_irs(g, cfg, st, is_coarse_level);
 

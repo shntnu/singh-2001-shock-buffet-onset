@@ -528,3 +528,78 @@ def test_wp2_m0800_9000wu_long_horizon_resolves_s3_transient() -> None:
     assert abs(float(s2_long[2.2]["CL_mean"]) - float(sg_long[2.1]["CL_mean"])) < 0.001
 
 
+def test_wp3_coarse_viscous_and_bl_relax_preserve_symmetry_and_steady_fixed_point(tmp_path: Path) -> None:
+    """Verify WP3 ([P1-AGY-f69b18c2] & [P2-AGY-f69b18c2]): alpha=0 symmetry and exact S1 steady fixed-point invariance."""
+    solver = _ensure_solver_built()
+    grid_path = tmp_path / "cgrid_129x33_wp3.x"
+    X, Y, _ = generate_cgrid(n_af=48, n_wake=16, n_eta=32, y1=2e-5, r_far=15.0)
+    write_binary_grid(grid_path, X, Y, n_wake=16, grid_type="cgrid")
+
+    # 1. Live alpha = 0 deg machine symmetry with --mg_coarse_viscous false, --bl_relax 0.05, and --bl_update_every 3
+    sym_dir = tmp_path / "wp3_sym"
+    subprocess.run(
+        [
+            str(solver),
+            "--grid", str(grid_path),
+            "--out_dir", str(sym_dir),
+            "--mach", "0.725",
+            "--alpha", "0.0",
+            "--reynolds", "1.0e7",
+            "--mg_levels", "3",
+            "--mg_cycle", "V",
+            "--mg_coarse_cfl", "3.5",
+            "--mg_prolong_relax", "0.75",
+            "--mg_coarse_viscous", "false",
+            "--bl_update_every", "3",
+            "--bl_relax", "0.05",
+            "--fmg", "false",
+            "--max_cycles", "40",
+            "--print_every", "0",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+    h_sym = np.loadtxt(sym_dir / "history.csv", delimiter=",", skiprows=1)
+    assert abs(float(h_sym[-1, 8])) < 1e-13, f"WP3 flags broke alpha=0 CL symmetry: {h_sym[-1, 8]}"
+    assert abs(float(h_sym[-1, 12])) < 1e-13, f"WP3 flags broke alpha=0 CM symmetry: {h_sym[-1, 12]}"
+
+    # 2. Verify S1 321x65 steady fixed-point invariance table (|dCL| < 1.5e-5 on 4L-W across Euler-coarse, lag K=10, relax w=0.10)
+    inv_rows = {r["case_id"]: r for r in _read_csv(EXP_DIR / "wp3_s1_fixed_point_invariance.csv")}
+    for cid, tol in [
+        ("S1_euler_coarse_4LW_posguard", 5e-6),
+        ("S1_lag_K10_4LW", 6e-6),
+        ("S1_relax_w010_4LW", 1.5e-5),
+    ]:
+        assert float(inv_rows[cid]["abs_dCL_vs_base"]) < tol
+        assert float(inv_rows[cid]["log10_res_rho"]) < -3.0
+
+
+def test_wp3_nal_dlr_mechanism_matrix_m0725() -> None:
+    """Verify WP3 ([S1]/[E4]): 15-series M=0.725 mechanism matrix findings on Euler coarse FAS and BL lag/under-relaxation."""
+    rows = _read_csv(EXP_DIR / "wp3_nal_dlr_mechanism_m0725.csv")
+    assert len(rows) >= 90
+
+    def smap(name: str) -> dict[float, dict[str, str]]:
+        return {float(r["alpha_deg"]): r for r in rows if r["series"] == name}
+
+    # 1. 2L-V with convective-only coarse FAS preserves exact 4.7 -> 4.8 deg onset and crash-free execution to 5.4 deg
+    a4 = smap("WP3_A4_2LV_euler_coarse_posguard")
+    assert a4[4.7]["status"] != "buffet" and a4[4.8]["status"] == "buffet" and a4[5.4]["status"] == "buffet"
+    assert abs(float(a4[4.7]["CL_mean_Q4"]) - 0.6695) < 0.001
+
+    # 2. 4L-W + Euler coarse FAS + K=20 BL lag stabilizes 4L-W through 4.7 deg and bifurcates at 4.8 deg
+    b4 = smap("WP3_B4_4LW_euler_lag_K20")
+    assert b4[4.7]["status"] != "buffet" and float(b4[4.7]["dCL_Q4_ptp"]) < 2e-3
+    assert b4[4.8]["status"] == "buffet" and float(b4[4.8]["dCL_Q4_ptp"]) > 0.05
+
+    # 3. Strong BL under-relaxation (omega=0.02) damps dCL(4.8 deg) ~10x without sub-onset noise while mean CL still rolls over
+    c1 = smap("WP3_C1_2LV_relax_w025")
+    c2 = smap("WP3_C2_2LV_relax_w010")
+    c3 = smap("WP3_C3_2LV_relax_w005")
+    c4 = smap("WP3_C4_2LV_relax_w002")
+    assert float(c1[4.8]["dCL_Q4_ptp"]) > float(c2[4.8]["dCL_Q4_ptp"]) > float(c3[4.8]["dCL_Q4_ptp"]) > float(c4[4.8]["dCL_Q4_ptp"])
+    assert float(c4[4.7]["dCL_Q4_ptp"]) < 3e-4 and float(c4[4.8]["dCL_Q4_ptp"]) < 6e-3
+    assert float(c4[4.7]["CL_mean_Q4"]) > float(c4[4.8]["CL_mean_Q4"]) > float(c4[5.0]["CL_mean_Q4"]) > float(c4[5.4]["CL_mean_Q4"])
+
+
+

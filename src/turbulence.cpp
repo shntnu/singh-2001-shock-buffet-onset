@@ -488,6 +488,12 @@ void compute_baldwin_lomax(const Grid& g, const Config& cfg, LevelState& st) {
     }
 
     // Update ghost mu_t immediately
+    sync_ghost_mu_t(g, st);
+}
+
+void sync_ghost_mu_t(const Grid& g, LevelState& st) {
+    const int ni = g.ni;
+    const int nj = g.nj;
     for (int i = 0; i < ni; ++i) {
         if (g.is_wake_cell(i)) {
             int ip = g.wake_pair(i);

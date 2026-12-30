@@ -1,0 +1,8 @@
+case_id,description,cycles,wu_end,log10_res_rho,res_rho_end,CL,CD,CM,p_x0.524,abs_dCL_vs_base,abs_dCD_vs_base
+S1_base_4LW,"Baseline 4L-W (viscous coarse FAS, BL every cycle, omega=1.0)",900,1687.5,-3.0487,2.961e-02,0.57635941,0.02809467,0.00793481,1.21141861,0.000e+00,0.000e+00
+S1_euler_coarse_2LV,2L-V posguard with convective-only coarse FAS (--mg_coarse_viscous false),1400,2100.0,-3.4471,1.452e-01,0.57731903,0.02822193,0.00775337,1.21139711,9.596e-04,1.273e-04
+S1_euler_coarse_4LW_posguard,4L-W posguard with convective-only coarse FAS (--mg_coarse_viscous false),900,1687.5,-3.0884,3.311e-02,0.57636337,0.02809475,0.00793428,1.21141866,3.965e-06,7.997e-08
+S1_euler_coarse_4LW_raw,Un-guarded 4L-W with convective-only coarse FAS (--mg_coarse_viscous false),900,1687.5,0.3235,7.021e+01,0.57230354,0.02781741,0.00899472,1.21276957,4.056e-03,2.773e-04
+S1_lag_K10_4LW,4L-W with BL update lag K=10 (--bl_update_every 10),900,1687.5,-3.0173,3.217e-02,0.57636409,0.02809491,0.00793554,1.21141440,4.683e-06,2.369e-07
+S1_relax_w010_4LW,4L-W with BL under-relaxation omega=0.10 (--bl_relax 0.10),1000,1875.0,-3.9981,3.349e-03,0.57634873,0.02809400,0.00793775,1.21141937,1.068e-05,6.680e-07
+S1_euler_coarse_2LV_relax_w005,2L-V posguard with Euler coarse FAS + BL under-relaxation omega=0.05,1600,2400.0,-3.5507,1.200e-01,0.57687775,0.02816925,0.00783260,1.21137974,5.183e-04,7.458e-05
