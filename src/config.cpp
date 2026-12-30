@@ -117,6 +117,10 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "bl_update_every") cfg.bl_update_every = std::max(1, std::stoi(val));
     else if (key == "bl_relax") cfg.bl_relax = std::stod(val);
     else if (key == "bl_freeze_after_wu") cfg.bl_freeze_after_wu = std::stod(val);
+    else if (key == "dual_time_dt") cfg.dual_time_dt = std::stod(val);
+    else if (key == "physical_steps") cfg.physical_steps = std::max(0, std::stoi(val));
+    else if (key == "inner_cycles") cfg.inner_cycles = std::max(1, std::stoi(val));
+    else if (key == "inner_res_tol") cfg.inner_res_tol = std::stod(val);
     else if (key == "max_cycles") cfg.max_cycles = std::stoi(val);
     else if (key == "max_wu") cfg.max_wu = std::stod(val);
     else if (key == "res_tol") cfg.res_tol = std::stod(val);
@@ -211,6 +215,12 @@ void print_config_summary(const Config& cfg) {
               << ", tr=" << cfg.bl_transition << ", Cwk=" << cfg.bl_cwk
               << ", Ckleb=" << cfg.bl_ckleb << ", wake_y=" << cfg.bl_wake_y_mode
               << ", peak_interp=" << (cfg.bl_peak_interp ? "on" : "off") << "\n";
+    if (cfg.dual_time_dt > 0.0 && cfg.physical_steps > 0) {
+        std::cout << "  Dual-time:  BDF2 dt*=" << cfg.dual_time_dt
+                  << ", physical_steps=" << cfg.physical_steps
+                  << ", inner_cycles=" << cfg.inner_cycles
+                  << ", inner_res_tol=" << cfg.inner_res_tol << "\n";
+    }
 }
 
 } // namespace singh

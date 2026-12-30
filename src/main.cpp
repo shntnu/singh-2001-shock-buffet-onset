@@ -133,7 +133,10 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
         mg.levels[l].prolong_clips = 0;
         mg.levels[l].has_mut = false;
         mg.levels[l].bl_eval_cycles = 0;
+        mg.levels[l].bdf_coeff = 0.0;
     }
+
+    const bool dual_time_mode = (cfg.dual_time_dt > 0.0 && cfg.physical_steps > 0);
 
     // Open history CSV
     std::ofstream hist(out_dir / "history.csv");
@@ -149,68 +152,198 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
     double final_log_drop = 0.0;
     ForceResult last_forces;
 
-    for (int cyc = 1; cyc <= cfg.max_cycles; ++cyc) {
-        double cl_v = 0.0;
-        if (cfg.farfield_vortex) {
-            auto f_pre = compute_forces(mg.grids[0], cfg, mg.levels[0]);
-            cl_v = f_pre.CL;
+    if (dual_time_mode) {
+        LevelState& fst = mg.levels[0];
+        const Grid& fg = mg.grids[0];
+        if (!cold_start || !fst.has_bdf_history) {
+            fst.W_n.copy_from(fst.W);
+            fst.W_nm1.copy_from(fst.W);
+            fst.has_bdf_history = false;
+            fst.bdf_step_offset = 0;
+            fst.bdf_t_star = 0.0;
         }
 
-        auto res = mg.cycle(0, cl_v, true);
-        const double res_mon = (res[0] > 1e-12 || res0 > 0.0) ? res[0] : std::max({res[0], res[1], res[2], res[3]});
-        if (res0 < 0.0 && res_mon > 1e-12) {
-            res0 = res_mon;
-        } else if (cyc == 2 && res0 > 0.0 && res[0] > 10.0 * res0) {
-            // Flat-plate cold start has res_rho=0 at cyc=1; re-anchor once acoustic transient enters cyc=2
-            res0 = res[0];
+        std::ofstream phist(out_dir / "phys_history.csv");
+        if (!phist) throw std::runtime_error("Cannot open phys_history.csv in " + out_dir_str);
+        phist << "phys_step,t_star,cum_wu,bdf_order,inner_cycles,inner_log10_drop,res_dual_init,res_dual_end,CL,CD,CDp,CDv,CM";
+        for (size_t ip = 0; ip < cfg.probes_x.size(); ++ip) {
+            phist << ",p_x" << std::fixed << std::setprecision(3) << cfg.probes_x[ip];
         }
-        const double denom = (res0 > 0.0) ? res0 : 1.0;
-        const double rel_res = std::max(res_mon, 1e-30) / denom;
-        double log_rel = std::log10(rel_res);
-        final_log_drop = log_rel;
+        phist << "\n";
+        phist << std::setprecision(12);
 
-        // Refresh viscous wall shear for exact force/Cf logging
-        if (cfg.viscous) {
-            compute_viscous_flux(mg.grids[0], cfg, mg.levels[0]);
-        }
-        last_forces = compute_forces(mg.grids[0], cfg, mg.levels[0]);
-        auto probes = sample_upper_probes(mg.grids[0], cfg, mg.levels[0]);
+        const int step_offset = fst.bdf_step_offset;
+        const double t_offset = fst.bdf_t_star;
 
-        if (cyc % cfg.history_every == 0 || cyc == 1 || cyc == cfg.max_cycles) {
-            hist << cyc << "," << mg.total_wu << "," << mg.total_wu_stage << ","
-                 << log_rel << "," << res[0] << "," << res[1] << "," << res[2] << "," << res[3] << ","
-                 << last_forces.CL << "," << last_forces.CD << ","
-                 << last_forces.CDp << "," << last_forces.CDv << "," << last_forces.CM;
-            for (double pv : probes) hist << "," << pv;
-            hist << "\n";
-        }
+        for (int s = 1; s <= cfg.physical_steps; ++s) {
+            const int phys_step = step_offset + s;
+            const double t_star = t_offset + static_cast<double>(s) * cfg.dual_time_dt;
+            const bool use_bdf2 = fst.has_bdf_history;
+            const int bdf_order = use_bdf2 ? 2 : 1;
+            fst.bdf_coeff = use_bdf2 ? 1.5 : 1.0;
 
-        if (cfg.snapshot_every > 0 && (cyc % cfg.snapshot_every == 0)) {
-            std::ostringstream sname;
-            sname << "surface_cyc" << std::setw(5) << std::setfill('0') << cyc << ".csv";
-            write_surface_csv((out_dir / sname.str()).string(), mg.grids[0], cfg, mg.levels[0]);
-        }
-
-        if (cfg.print_every > 0 && (cyc % cfg.print_every == 0 || cyc == 1 || cyc == cfg.max_cycles)) {
-            std::cout << "cyc=" << std::setw(5) << cyc
-                      << " wu=" << std::fixed << std::setprecision(1) << std::setw(7) << mg.total_wu
-                      << " logR=" << std::setprecision(3) << std::setw(7) << log_rel
-                      << " CL=" << std::setprecision(6) << std::setw(10) << last_forces.CL
-                      << " CD=" << std::setprecision(6) << std::setw(9) << last_forces.CD
-                      << " (CDp=" << last_forces.CDp << ", CDv=" << last_forces.CDv << ")";
-            if (!probes.empty()) {
-                std::cout << " p*(" << std::setprecision(3) << cfg.probes_x[0] << ")="
-                          << std::setprecision(5) << probes[0];
+            #pragma omp parallel for schedule(static)
+            for (int j = 0; j < fg.nj; ++j) {
+                for (int i = 0; i < fg.ni; ++i) {
+                    for (int k = 0; k < 4; ++k) {
+                        fst.S_bdf(k, i, j) = use_bdf2
+                            ? (-2.0 * fst.W_n(k, i, j) + 0.5 * fst.W_nm1(k, i, j))
+                            : (-fst.W_n(k, i, j));
+                        fst.W(k, i, j) = fst.W_n(k, i, j);
+                    }
+                }
             }
-            std::cout << "\n";
+
+            double inner_res0 = -1.0;
+            double inner_res_end = 0.0;
+            std::array<double, 4> last_res = {0.0, 0.0, 0.0, 0.0};
+            int n_inner = 0;
+
+            for (int ic = 1; ic <= cfg.inner_cycles; ++ic) {
+                double cl_v = 0.0;
+                if (cfg.farfield_vortex) {
+                    auto f_pre = compute_forces(fg, cfg, fst);
+                    cl_v = f_pre.CL;
+                }
+                last_res = mg.cycle(0, cl_v, true);
+                const double r_mon = (last_res[0] > 1e-14 || inner_res0 > 0.0)
+                    ? last_res[0]
+                    : std::max({last_res[0], last_res[1], last_res[2], last_res[3]});
+                if (ic == 1) inner_res0 = r_mon;
+                inner_res_end = r_mon;
+                n_inner = ic;
+
+                if (cfg.inner_res_tol > 0.0 && ic >= 3 && inner_res0 > 1e-14) {
+                    if (inner_res_end / inner_res0 <= cfg.inner_res_tol) {
+                        break;
+                    }
+                }
+            }
+
+            const double inner_drop = (inner_res0 > 1e-30)
+                ? std::log10(std::max(inner_res_end, 1e-30) / inner_res0)
+                : 0.0;
+            final_log_drop = inner_drop;
+
+            // Advance BDF2 physical states
+            fst.W_nm1.copy_from(fst.W_n);
+            fst.W_n.copy_from(fst.W);
+            fst.has_bdf_history = true;
+            fst.bdf_step_offset = phys_step;
+            fst.bdf_t_star = t_star;
+
+            if (cfg.viscous) {
+                compute_viscous_flux(fg, cfg, fst);
+            }
+            last_forces = compute_forces(fg, cfg, fst);
+            auto probes = sample_upper_probes(fg, cfg, fst);
+
+            phist << phys_step << "," << t_star << "," << mg.total_wu << ","
+                  << bdf_order << "," << n_inner << "," << inner_drop << ","
+                  << inner_res0 << "," << inner_res_end << ","
+                  << last_forces.CL << "," << last_forces.CD << ","
+                  << last_forces.CDp << "," << last_forces.CDv << "," << last_forces.CM;
+            for (double pv : probes) phist << "," << pv;
+            phist << "\n";
+
+            if (s % cfg.history_every == 0 || s == 1 || s == cfg.physical_steps) {
+                hist << phys_step << "," << mg.total_wu << "," << mg.total_wu_stage << ","
+                     << inner_drop << "," << last_res[0] << "," << last_res[1] << ","
+                     << last_res[2] << "," << last_res[3] << ","
+                     << last_forces.CL << "," << last_forces.CD << ","
+                     << last_forces.CDp << "," << last_forces.CDv << "," << last_forces.CM;
+                for (double pv : probes) hist << "," << pv;
+                hist << "\n";
+            }
+
+            if (cfg.snapshot_every > 0 && (phys_step % cfg.snapshot_every == 0)) {
+                std::ostringstream sname;
+                sname << "surface_step" << std::setw(5) << std::setfill('0') << phys_step << ".csv";
+                write_surface_csv((out_dir / sname.str()).string(), fg, cfg, fst);
+            }
+
+            if (cfg.print_every > 0 && (s % cfg.print_every == 0 || s == 1 || s == cfg.physical_steps)) {
+                std::cout << "step=" << std::setw(5) << phys_step
+                          << " t*=" << std::fixed << std::setprecision(3) << std::setw(8) << t_star
+                          << " ic=" << std::setw(2) << n_inner
+                          << " dLogR=" << std::setprecision(3) << std::setw(7) << inner_drop
+                          << " CL=" << std::setprecision(6) << std::setw(10) << last_forces.CL
+                          << " CD=" << std::setprecision(6) << std::setw(9) << last_forces.CD;
+                if (!probes.empty()) {
+                    std::cout << " p*(" << std::setprecision(3) << cfg.probes_x[0] << ")="
+                              << std::setprecision(5) << probes[0];
+                }
+                std::cout << "\n";
+            }
         }
 
-        if (cfg.res_tol > 0.0 && cyc >= 3 && res0 > 0.0 && rel_res <= cfg.res_tol) {
-            std::cout << "Converged at cycle " << cyc << " (rel res=" << std::scientific << rel_res << ")\n";
-            break;
+        for (int l = 0; l < mg.n_levels; ++l) {
+            mg.levels[l].bdf_coeff = 0.0;
         }
-        if (cfg.max_wu > 0.0 && mg.total_wu >= cfg.max_wu) {
-            break;
+    } else {
+        for (int cyc = 1; cyc <= cfg.max_cycles; ++cyc) {
+            double cl_v = 0.0;
+            if (cfg.farfield_vortex) {
+                auto f_pre = compute_forces(mg.grids[0], cfg, mg.levels[0]);
+                cl_v = f_pre.CL;
+            }
+
+            auto res = mg.cycle(0, cl_v, true);
+            const double res_mon = (res[0] > 1e-12 || res0 > 0.0) ? res[0] : std::max({res[0], res[1], res[2], res[3]});
+            if (res0 < 0.0 && res_mon > 1e-12) {
+                res0 = res_mon;
+            } else if (cyc == 2 && res0 > 0.0 && res[0] > 10.0 * res0) {
+                // Flat-plate cold start has res_rho=0 at cyc=1; re-anchor once acoustic transient enters cyc=2
+                res0 = res[0];
+            }
+            const double denom = (res0 > 0.0) ? res0 : 1.0;
+            const double rel_res = std::max(res_mon, 1e-30) / denom;
+            double log_rel = std::log10(rel_res);
+            final_log_drop = log_rel;
+
+            // Refresh viscous wall shear for exact force/Cf logging
+            if (cfg.viscous) {
+                compute_viscous_flux(mg.grids[0], cfg, mg.levels[0]);
+            }
+            last_forces = compute_forces(mg.grids[0], cfg, mg.levels[0]);
+            auto probes = sample_upper_probes(mg.grids[0], cfg, mg.levels[0]);
+
+            if (cyc % cfg.history_every == 0 || cyc == 1 || cyc == cfg.max_cycles) {
+                hist << cyc << "," << mg.total_wu << "," << mg.total_wu_stage << ","
+                     << log_rel << "," << res[0] << "," << res[1] << "," << res[2] << "," << res[3] << ","
+                     << last_forces.CL << "," << last_forces.CD << ","
+                     << last_forces.CDp << "," << last_forces.CDv << "," << last_forces.CM;
+                for (double pv : probes) hist << "," << pv;
+                hist << "\n";
+            }
+
+            if (cfg.snapshot_every > 0 && (cyc % cfg.snapshot_every == 0)) {
+                std::ostringstream sname;
+                sname << "surface_cyc" << std::setw(5) << std::setfill('0') << cyc << ".csv";
+                write_surface_csv((out_dir / sname.str()).string(), mg.grids[0], cfg, mg.levels[0]);
+            }
+
+            if (cfg.print_every > 0 && (cyc % cfg.print_every == 0 || cyc == 1 || cyc == cfg.max_cycles)) {
+                std::cout << "cyc=" << std::setw(5) << cyc
+                          << " wu=" << std::fixed << std::setprecision(1) << std::setw(7) << mg.total_wu
+                          << " logR=" << std::setprecision(3) << std::setw(7) << log_rel
+                          << " CL=" << std::setprecision(6) << std::setw(10) << last_forces.CL
+                          << " CD=" << std::setprecision(6) << std::setw(9) << last_forces.CD
+                          << " (CDp=" << last_forces.CDp << ", CDv=" << last_forces.CDv << ")";
+                if (!probes.empty()) {
+                    std::cout << " p*(" << std::setprecision(3) << cfg.probes_x[0] << ")="
+                              << std::setprecision(5) << probes[0];
+                }
+                std::cout << "\n";
+            }
+
+            if (cfg.res_tol > 0.0 && cyc >= 3 && res0 > 0.0 && rel_res <= cfg.res_tol) {
+                std::cout << "Converged at cycle " << cyc << " (rel res=" << std::scientific << rel_res << ")\n";
+                break;
+            }
+            if (cfg.max_wu > 0.0 && mg.total_wu >= cfg.max_wu) {
+                break;
+            }
         }
     }
 
