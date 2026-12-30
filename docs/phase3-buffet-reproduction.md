@@ -2,19 +2,20 @@
 
 This report documents the complete **Phase 3 & Phase 4** reproduction and scientific audit of **J. P. Singh (2001)**, *"Estimation of shock-induced buffet onset"* (*Acta Mechanica* 151, 245–253), on the NACA 0012 airfoil at $Re_c = 10^7$, following the Phase 1 fundamental verification ([`docs/phase1-verification.md`](phase1-verification.md)) and Phase 2 steady baseline validation ([`docs/phase2-validation.md`](phase2-validation.md)).
 
-All solver builds, continuation sweeps, Phase 4 (`WP1`–`WP5`) audits, CSV summaries, Figures 1–8, and automated verification tests are reproducible via:
+All solver builds, continuation sweeps, Phase 4 (`WP1`–`WP5`) audits, CSV summaries, Figures 1–8, and automated verification tests are reproducible via `make campaign-phase3 && make campaign-phase4 && make nal-reference && make figures && make verify` (or step-by-step):
 
 ```bash
 cmake -S src -B build && cmake --build build -j4
 uv run python experiments/phase3_buffet/run_mechanism_audit.py
-uv run python experiments/phase3_buffet/run_phase3_sweeps.py
+uv run python experiments/phase3_buffet/run_phase3_sweeps.py --stage all
 uv run python experiments/phase3_buffet/run_wp2_audits.py --stage all
 uv run python experiments/phase3_buffet/run_wp3_mechanism.py --stage all
 uv run python experiments/phase3_buffet/run_wp4_urans_and_finegrid.py --stage all
-uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all
+OMP_NUM_THREADS=1 uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all
 uv run python figures/plot_phase3_singh_figures.py
 uv run python figures/plot_phase4_synthesis.py
 uv run python figures/plot_wp5_archival_ablation.py
+uv run python figures/plot_nal_reference.py
 OMP_NUM_THREADS=4 uv run pytest -v
 ```
 
@@ -269,4 +270,4 @@ Following recovery of J. P. Singh's original NAL Fortran 77 solver (`paper/suppl
   - [`run_wp4_urans_and_finegrid.py`](../experiments/phase3_buffet/run_wp4_urans_and_finegrid.py) $\to$ [`fine_grid_641x129_m0725.csv`](../experiments/phase3_buffet/fine_grid_641x129_m0725.csv) (`10` runs), [`urans_dual_time_m0725.csv`](../experiments/phase3_buffet/urans_dual_time_m0725.csv) (`6` BDF2 URANS histories), & [`urans_m0725_timeseries.csv`](../experiments/phase3_buffet/urans_m0725_timeseries.csv).
   - [`run_wp5_archival_ablation.py`](../experiments/phase3_buffet/run_wp5_archival_ablation.py) $\to$ [`wp5_steady_ablation.csv`](../experiments/phase3_buffet/wp5_steady_ablation.csv) (`15` C++ runs), [`wp5_cod1f_causal_ablation.csv`](../experiments/phase3_buffet/wp5_cod1f_causal_ablation.csv) (`8` scratch `cod1.f` mutations), & [`wp5_buffet_ablation.csv`](../experiments/phase3_buffet/wp5_buffet_ablation.csv) (`28` C++ buffet runs on `c7.inp`), paired with [`run_nal_cases.py`](../experiments/nal_reference/run_nal_cases.py) $\to$ [`summary.csv`](../experiments/nal_reference/summary.csv) (`13` verbatim NAL Fortran 77 runs).
 - **Publication-quality figures (`figures/`):** [`plot_phase3_singh_figures.py`](../figures/plot_phase3_singh_figures.py), [`plot_phase4_synthesis.py`](../figures/plot_phase4_synthesis.py), [`plot_wp5_archival_ablation.py`](../figures/plot_wp5_archival_ablation.py), and [`plot_nal_reference.py`](../figures/plot_nal_reference.py) (alongside Phase 1–2 scripts, `18/18` tracked PNGs cleanly regenerated from committed data) generating [`fig1_m0725_preonset_steady.png`](../figures/fig1_m0725_preonset_steady.png) through [`fig8_buffet_onset_boundary.png`](../figures/fig8_buffet_onset_boundary.png), [`phase3_operator_and_mechanism_audit.png`](../figures/phase3_operator_and_mechanism_audit.png), [`phase4_wp2_wp4_synthesis.png`](../figures/phase4_wp2_wp4_synthesis.png), [`phase4_wp5_archival_ablation.png`](../figures/phase4_wp5_archival_ablation.png), [`nal_reference_cl_histories.png`](../figures/nal_reference_cl_histories.png), and [`nal_reference_onset_and_amplitude.png`](../figures/nal_reference_onset_and_amplitude.png).
-- **Automated test suite (`tests/`):** [`tests/test_phase3_buffet.py`](../tests/test_phase3_buffet.py) verifying runtime solver flags, $\alpha = 0^\circ$ symmetry, steady & BDF2 fixed-point/restart invariance, lossless clean-checkout regeneration of all `18` figures, `WP2`–`WP5` quantitative reproduction gates, archival SHA-256 checksum & NAL Fortran reference integrity, one-sided shock buffet physics, and operator/physical invariance (`40/40` total `pytest` checks passing).
+- **Automated test suite (`tests/`):** [`tests/test_phase3_buffet.py`](../tests/test_phase3_buffet.py) verifying runtime solver flags, $\alpha = 0^\circ$ symmetry, steady & BDF2 fixed-point/restart invariance, lossless clean-checkout regeneration of all `18` figures, `Makefile` single-command entrypoints, `WP2`–`WP5` quantitative reproduction gates, archival SHA-256 checksum & NAL Fortran reference integrity, one-sided shock buffet physics, and operator/physical invariance (`41/41` total `pytest` checks passing).

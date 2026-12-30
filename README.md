@@ -24,48 +24,46 @@ This repository implements from scratch a C++20 cell-centered finite-volume 2D c
 
 ---
 
-## Quickstart (Build, Test & Inspect Active Issues)
+## Quickstart (Single-Command Reproducibility)
 
-Requires `cmake`, a C++20 compiler (`g++` with OpenMP), [`uv`](https://docs.astral.sh/uv/), and optionally `gfortran` (only if compiling the archived NAL Fortran 77 solver in `paper/supplement/nal-code/`):
+Requires `cmake`, a C++20 compiler (`g++` with OpenMP), [`uv`](https://docs.astral.sh/uv/), `make`, and optionally `gfortran` (for the archived NAL Fortran 77 solver in `paper/supplement/nal-code/`). In Antigravity remote sessions, [`.agents/environment.json`](.agents/environment.json) automatically syncs `uv`, installs `gfortran`, builds both `build/singh_ns` and `build/nal/nsmg`, and stages the default $321 \times 65$ C-grids on VM boot.
+
+Every workflow runs via a **single `make` command** (run `make help` for all options):
 
 ```bash
-# 1. Sync Python dependencies
-uv sync
+# 1. Build solver(s) & run all 41 automated pytest verification gates (~80s)
+make verify
 
-# 2. Build the C++20 RANS solver into gitignored build/singh_ns
-cmake -S src -B build && cmake --build build -j4
+# 2. Regenerate all 18 PNG figures from tracked data caches (clean-checkout safe, ~10s)
+make figures
 
-# 3. Run all 40 automated verification tests (Phases 1-4 + archival supplement)
-OMP_NUM_THREADS=4 uv run pytest -v
+# 3. Run any single .cfg case (auto-builds solver & stages 321x65 C-grid if absent, ~5s-3m)
+make run-cfg CFG=experiments/phase2_steady/configs/s1_m0725_a35.cfg
+make run-cfg CFG=experiments/phase3_buffet/configs/m0725_2lv_cwk025.cfg ARGS="--alpha_sweep 4.7,4.8 --max_cycles 400"
 
-# 4. List open review/work issues and dump an active thread <N> to file (avoids stdout top-truncation)
+# 4. Fast CFD validation runs
+make steady-baselines   # Phase 2 Martinelli-Jameson + Singh S1-S5 steady anchors (~2m)
+make nal-reference      # All 13 verbatim NAL Fortran 77 Figs. 1-7 reference cases (~35s)
+make buffet-sweeps      # Primary C++20 multi-Mach buffet-onset sweeps M=0.70..0.80 (~25m)
+
+# 5. List open GitHub issues/work and dump thread <N> without stdout top-truncation
 gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open
 mkdir -p build && gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset --comments > build/issue_<N>.md
 ```
 
-To re-run the full C++20 and archival NAL Fortran 77 CFD campaigns from scratch into `build/` and regenerate all 18 figures (or run the `figures/*.py` scripts directly on a clean checkout from tracked `experiments/` caches):
+To re-run the exhaustive multi-hour OFAT / mechanism / ablation CFD campaigns from scratch into `build/` (either via `make reproduce-all` / `make campaign-phase{2,3,4}` or underlying scripts):
 
 ```bash
-# C++20 Phase 2-4 campaigns (writes transient outputs to gitignored build/)
+# Equivalent underlying commands for full Phase 2-4 campaigns (multi-hour total)
+cmake -S src -B build && cmake --build build -j4
 uv run python experiments/phase2_steady/run_phase2.py --stage all
 uv run python experiments/phase3_buffet/run_mechanism_audit.py
-uv run python experiments/phase3_buffet/run_phase3_sweeps.py
+uv run python experiments/phase3_buffet/run_phase3_sweeps.py --stage all
 uv run python experiments/phase3_buffet/run_wp2_audits.py --stage all
 uv run python experiments/phase3_buffet/run_wp3_mechanism.py --stage all
 uv run python experiments/phase3_buffet/run_wp4_urans_and_finegrid.py --stage all
 OMP_NUM_THREADS=1 uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all
-
-# Optional: build & run unmodified NAL Fortran 77 reference solver (requires gfortran)
-paper/supplement/nal-code/build.sh
-OMP_NUM_THREADS=1 uv run python experiments/nal_reference/run_nal_cases.py --cycles 400 --jobs 4
-
-# Regenerate all 18 figures (clean-checkout safe without build/)
-uv run python figures/plot_phase2_validation.py
-uv run python figures/plot_phase3_singh_figures.py
-uv run python experiments/phase3_buffet/analyze_pilot_m0725.py
-uv run python figures/plot_phase4_synthesis.py
-uv run python figures/plot_wp5_archival_ablation.py
-uv run python figures/plot_nal_reference.py
+paper/supplement/nal-code/build.sh && OMP_NUM_THREADS=1 uv run python experiments/nal_reference/run_nal_cases.py --cycles 400 --jobs 4
 ```
 
 ---
@@ -98,7 +96,9 @@ With the core Singh (2001) reproduction and multi-session audit ([Issue #1](http
 
 ```text
 .
+├── .agents/environment.json    # Cloud VM auto-bootstrap (uv sync, gfortran, solvers & C-grids)
 ├── AGENTS.md                   # Scientific & verification discipline rules
+├── Makefile                    # Single-command build, verify, figures, run-cfg & campaign targets
 ├── README.md                   # Project overview, status, quickstart & figure index
 ├── paper/                      # Singh (2001) Acta Mechanica PDF & archival supplement/
 │   └── supplement/             # Verbatim NAL Fortran 77 solver, manuscripts, 20 figure plates, RD-* catalog & crosswalk
@@ -115,5 +115,5 @@ With the core Singh (2001) reproduction and multi-session audit ([Issue #1](http
 │   ├── phase2_steady/          # Steady validation, OFAT & compact R_far bound CSVs
 │   └── phase3_buffet/          # Phase 3 & WP2-WP5 runners, .cfg files, plot caches & summary CSVs
 ├── figures/                    # Plotting scripts & 18 verified PNG figures (Figs. 1-8 + synthesis & archival plots)
-└── tests/                      # 40 automated pytest verification tests (Phases 1-4 + archival supplement)
+└── tests/                      # 41 automated pytest verification tests (Phases 1-4 + archival supplement)
 ```

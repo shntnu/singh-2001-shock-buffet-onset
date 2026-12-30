@@ -876,3 +876,32 @@ def test_nal_archival_supplement_integrity_and_reference_runs() -> None:
             err_pct = 100.0 * abs(float(r["CL_mean_2nd_half"]) - target) / target
             assert err_pct <= 0.40, f"NAL cod1.f {cname} CL error {err_pct:.3f}% > 0.40%"
 
+
+def test_makefile_single_command_entrypoints(tmp_path: Path) -> None:
+    """Verify root Makefile (help, grids, run-cfg) and .agents/environment.json bootstrap schema."""
+    import json
+
+    env_json = REPO_ROOT / ".agents" / "environment.json"
+    assert env_json.exists()
+    env_cfg = json.loads(env_json.read_text(encoding="utf-8"))
+    assert "uv sync" in env_cfg["install"] and "make build grids" in env_cfg["install"]
+
+    help_proc = subprocess.run(["make", "help"], cwd=REPO_ROOT, capture_output=True, text=True, check=True)
+    for target in ("make verify", "make figures", "make run-cfg", "make nal-reference", "make steady-baselines"):
+        assert target in help_proc.stdout
+
+    out_run = tmp_path / "make_run_cfg_s1"
+    subprocess.run(
+        [
+            "make",
+            "run-cfg",
+            "CFG=experiments/phase2_steady/configs/s1_m0725_a35.cfg",
+            f"ARGS=--max_cycles 5 --fmg false --print_every 0 --out_dir {out_run}",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+    )
+    assert (out_run / "history.csv").exists()
+    assert (REPO_ROOT / "build" / "phase2_grids" / "cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x").exists()
+    assert (REPO_ROOT / "build" / "phase3_grids" / "cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x").exists()
+
