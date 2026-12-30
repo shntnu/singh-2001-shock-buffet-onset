@@ -1,0 +1,34 @@
+rdc7.inp                                                      indexfile  81,fine
+c7.inp                                                            meshfile CAST7
+mg_outa1                                                             contfile in
+mg_outa1x                                                           contfile out
+out_out                                                              outputfile
+ns_res                                                              residualfile
+ns_plot                                                                 plotfile
+ns_cp                                                                    cp file
+formatted                                               ,formated mesh or not
+Saxena's case on NACA 0012
+       IBA       IBE      ISTW     INODE     KNODE      LVMX   VW IFMG(1)
+        33       289         0       321        65         3        10
+    NVCYMX    NTMXDN    ntmxla      ISFI      INCR    ICHECK   T  ODER
+      0060       000       000         1     11002         0  DT/DN AN
+    MA-INF    RE-INF        PR     GAMMA  DER WAND   T(SUTH)      TIME
+00.800E+00  9.00E+06  0.72E+00   1.4E+00   1.0E+00 0.395E+00   0.0E+00
+     ALFAA     BETAA       pout       e22     e44
+     02.26       0.0       .80     0.25      64.0
+      GROW       CFL      EPSI     sigma     omega
+   1.0E-07  1.40E+00  0.07E+00  0.67E+00     0.5
+    INREAD     ITEST     IFORM      iavg      isep      idis  itest=1 old coars
+         0         1         3         1         0         1         0
+    NUMCHECK    CON1   DIS2=1/4*    CON3 DIS4=1/256*    CON5
+         0      2.00      1.00      0.00   0000.00  1000000.
+NB                       XVK       XHK   XTRAU(NB) XTRAL(NB)
+ 1                     0.0E+00   1.0E+00  0.05E+00  0.05E+00
+ nt down (from lvl=1 to lvl= lvmx)
+ 0032   16 0004    4    0    0    0
+ nt up   (from lvl=1 to lvl= lvmx)
+    1    1    1    1    1
+1234567890123456789012345678901234567890123456789012345678901234567890
+     ALFAA     BETAA       pout       e22     e44
+     00.00       0.0       0.0     0.01       0.5
+ 0032   24 0016    4    0    0    0

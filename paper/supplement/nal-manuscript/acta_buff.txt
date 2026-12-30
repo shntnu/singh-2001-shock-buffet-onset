@@ -1,0 +1,443 @@
+
+
+                  Estimation of Shock-Induced Buffet Onset
+
+
+
+
+
+                                 J.P. Singh
+
+                       National Aerospace Laboratories
+                          Bangalore  560 017 INDIA
+
+
+Summary
+
+
+
+     A steady Navier-Stokes flow solver has been applied  to  estimate  the
+shock-induced buffet onset boundary with the underlying  assumption  that  a
+basically unsteady flow will remain unsteady in its nature and that the  use
+of acceleration scheme will not change this basic nature. The  main  aim  of
+these computations is to use the present steady,  accelerated  Navier-Stokes
+solver to make an engineering estimate of the buffet onset  of  an  airfoil.
+The buffet onset boundary for NACA 0012 appears to have been estimated  well
+and it is seen to be in good agreement with the experimental data. No  claim
+of  time-accurate  feature  is  made  in  these  computations  and  what  is
+presented here is purely an engineering method to  estimate  “whether  shock
+buffet onset  has  begun  or  not”  which  is  a  significant  help  in  the
+preliminary aerodynamic design phase  of  the  aircraft.  Use  of  a  highly
+accelerated code makes these otherwise  time-consuming  estimates  extremely
+efficient and economical.
+
+                  Estimation of Shock-Induced Buffet Onset
+
+
+
+
+
+                                 J.P. Singh
+
+                       National Aerospace Laboratories
+                          Bangalore  560 017 INDIA
+                        e-mail : jps@cmmacs.ernet.in
+
+
+   Introduction
+
+
+      Shock induced buffet is an unsteady flow  phenomenon  in  which  self-
+excited shock-induced oscillations are the identifying feature. The  ensuing
+flow has large-scale flow-induced shock  motion  that  involves  alternating
+separation and reattachment of boundary layer. It  is  basically  a  viscous
+phenomenon and is a consequence  of  shock-boundary  layer  interaction.  If
+this interaction is strong, flow separates at the foot  of  the  shock.  For
+small angles of attack at  given  Mach  number,  the  flow  reattaches.  The
+bubble  size  grows  with  the  angle  of  attack  when  the  trailing  edge
+separation also  starts  which  moves  upstream.  After  a  limit,  the  two
+separated flow regions can merge and the flow  over  the  airfoil  is  fully
+separated. The ensuing flow is an alternating  sequence  of  separation  and
+reattachment. This can cause  buffeting.  Lee  (1990)  proposed  a  feedback
+mechanism  for  self-sustained  motion  on  a  supercritical  airfoil.   His
+computational study has  shown  that  the  shock-induced  separation  bubble
+grows with the angle of attack at a given Mach number. Experiments  as  well
+as simulation studies show that airfoil geometry and trailing edge  viscous-
+inviscid  interaction  too  play  a  role  in  the  buffet  onset   process.
+Therefore,  the  details  of  the  physical  mechanisms  involved  in  these
+oscillations vary from one geometry to another.
+
+
+      This phenomenon, that  takes  place  over  a  limited  range  of  Mach
+numbers, is predictable with the CFD  tools  of  today.  One  of  the  well-
+studied configurations for the shock buffet is the 18%  thick  circular  arc
+airfoil. The studies of Gilan (1995) and Rumsey et al (1995)  on  18%  thick
+circular arc airfoil and  that  of  McDevitt  et  al  (1976)  on  14%  thick
+circular  arc  airfoil  are  good  examples  of   this   phenomenon.   These
+computational studies, in addition to elucidating the sensitivity  of  shock
+buffet on the shock and trailing edge separation, also show the  sensitivity
+of  the  buffet  to  the  turbulence  model  used   in   the   computations.
+Notwithstanding the latter factor, such efforts  have  indicated  that  this
+phenomenon of  self-excited  shock-induced  oscillations  can  be  predicted
+fairly satisfactorily. The resulting unsteady air loads on the  airfoil,  or
+on the aircraft wing  in  three-dimensional  case,  can  be  large  and  its
+frequency can be close to the  natural  frequency  of  the  wing.  Thus  the
+unsteady shock motion can excite structural  vibration  modes  resulting  in
+limit cycle flutter.
+
+
+      In the present study, an attempt has been made  to  compute  basically
+unsteady flow using the methodologies that are primarily  meant  for  steady
+flow,  like  in  present  case,  local  time  stepping,  implicit   residual
+smoothing and multigrid that alter the time accuracy. Bartels  (1995,  1998)
+also has reported computing buffet onset using a steady code. Even though  a
+steady methodology is used, it is interesting  to  see  that  the  transonic
+shock-induced oscillations are predicted well. The basic  justification  for
+predicting some limited aspects of unsteady flows, like  the  prediction  of
+shock induced buffet onset, is that a basically unsteady  flow  will  remain
+unsteady in its nature and that the use  of  acceleration  scheme  will  not
+change this nature. This essentially means that if one is  not  looking  for
+real-time history of the flow and  its  associated  phenomena,  steady  flow
+solvers may offer some useful results.
+
+
+      These computations were  carried  out  to  predict  the  buffet  onset
+characteristics of NACA 0012 airfoil. When  the  results  are  analysed,  an
+interesting pattern emerges. It is observed that  even  though  the  pseudo-
+time periods are not related to  any  real  time  flow  history,  the  gross
+effect seen in the form of angle of attack at which  the  flow  computations
+begin to show oscillations for  a  given  Mach  number  (first  symptoms  of
+buffet onset) do match closely with that  observed  in  the  experiments  of
+McDevitt et al (1985)  and  computational  predictions  of  Edwards  (1993),
+Girodroux-Lavigne et al  (1988) and Bartels (1995, 1998). No  claim  of  any
+time-accurate feature of the problem can be made  with  these  computations.
+What, however, is presented here is a purely engineering method to  estimate
+“whether shock buffet onset has begun or not”. This, all by  itself,  is  an
+important  information  for  the  aircraft  designer.  Since  the  code   is
+multigrid accelerated resulting in quick turn-around time, it offers  itself
+as a useful tool to estimate the airfoil buffet onset. This is quite  unlike
+the time accurate computations that take enormously long time to define  the
+buffet boundary.
+
+      Some of the interesting features of the buffet characteristics of  the
+NACA 0012 have been mentioned by Bartels (1998). This airfoil is  known  for
+its weaker trailing edge separation at the angle of attack and Mach  numbers
+that are involved in  its  buffet  onset  region.  Unlike  the  circular-arc
+airfoil, that has antisymmetric shock buffet and displays  hysteresis,  NACA
+0012 airfoil has one-sided shock buffet, even  though  both  the  geometries
+are symmetric. Also, this airfoil does not show  hysteresis  effect  and  it
+does not appear to have  sensitivity  of  shock  buffet  onset  on  Reynolds
+number, like what has been observed in case of the circular-arc airfoil.
+
+
+1. Method of Computation
+
+      The time dependent Navier-Stokes equations are discretised  using  the
+method of lines in which the spatial derivatives are discretised  using  the
+cell-centered finite volume scheme and time integration is  performed  using
+5-stage Runge-Kutta  time-stepping  scheme.  The  discretised  Navier-Stokes
+equations, applied to the cell (i,j) are written as
+
+
+where [pic]), and ( is density, u and v are Cartesian velocities  and  E  is
+the total specific energy. Qc and Qv are the convective and viscous  fluxes.
+D is the  artificial  dissipation  that  is  added  to  avoid  the  odd-even
+decoupling and to get a clean capture of the shock. The present method  uses
+Jameson-Schmidt-Turkel scalar artificial dissipation model.  Convergence  is
+accelerated  using  local  time  stepping,  variable  coefficient   implicit
+residual smoothing and multigrid. The 5-stage Runge-Kutta scheme is  written
+as
+
+
+where m is Runge-Kutta stage number and  n  is  the  time  index.  For  time
+economy, viscous fluxes are  computed  only  at  the  first  stage  and  the
+artificial dissipation is computed at alternate  stages  as  combination  of
+actual and previous values given as follows.
+
+
+
+      The weighing factors used in the above are ( = 0.56,  (  =  0.44.  The
+coefficients for the 5-stage scheme are (1,= 1/4, (2 = 1/6, (3 = 3/8,  (4  =
+1/2, and (5 = 1. The adaptive  coefficients  in  the  Jameson-Schmidt-Turkel
+scheme and the coefficients in the implicit residual  smoothing  scheme  are
+scaled with the spectral radii of the Jacobian matrices  of  the  convective
+fluxes along the lines of Martinelli (1987).  The  code  uses  Baldwin-Lomax
+model for turbulence.
+
+      The code has been extensively tested for its accuracy  and  robustness
+on a variety of airfoil steady flow configurations  (Singh  1995,1999).  The
+accelerated code, used to compute the present unsteady flow in  the  context
+mentioned above, saves enormous amount of CPU time for a  designer  to  know
+the buffet onset boundary of a given airfoil.  The  computations  have  been
+made on a 321 x 65 C-grid generated using an algebraic grid  generator.  The
+grid is generated in conformity with the criteria of Singh (1996) which  has
+offered reliable flow simulation in all cases tried.
+
+2. Shock Buffet Onset Computation for NACA 0012 Airfoil
+
+      The scheme of computation involves starting the  computations  from  a
+known steady state flow combination of Mach number and angle of  attack  (()
+below the buffet onset and progress by increasing ( in small steps of,  say,
+0.2 degrees. Shock-induced oscillations  are  identified  primarily  through
+the lift evolution history in pseudo-time and oscillating Cp on the  airfoil
+surface at various stations, particularly behind the shock location.  It  is
+observed that just below the indicated onset, the lift evolution or  the  Cp
+oscillates initially in pseudo-time but dies  down  subsequently,  which  is
+normal pattern for  all  computations;  steady  or  unsteady.  However,  the
+buffet onset is indicated by  oscillations  of  these  two  quantities  that
+remain sustained without decaying.  It  may  be  pointed  out  that  totally
+stabilised flows were computed at angles of attacks below  the  onset  angle
+of attack, i.e., no oscillations persisted after the  stabilised  flow  with
+shock at these angles of attack was computed.  Thus,  it  is  reasonable  to
+associate the oscillations with the shock-induced phenomenon.  This  comment
+is intended to  dispel  any  misinterpretation  of  the  oscillations  being
+associated with numerical stability problem as a consequence  of  occurrence
+of shock. Further, the computed flows are not totally separated in a  manner
+to shed trailing edge vortices. Hence, the oscillations are  conclusively  a
+consequence of shock-induced oscillations known as buffet. A  discussion  of
+the computed results is presented below.
+
+
+3. Discussion of Results
+
+      The inspiration for the present work comes from the experimental  work
+of McDevitt et al (1985) and the computational work of Bartels (1998).  Both
+have studied the  buffet  characteristics  of  NACA  0012  airfoil  in  good
+detail. MacDevit's experimental data and Bartel's computational results  are
+used for comparison in  this  work.  Flow  computations  are  made  at  Mach
+numbers of 0.725, 0.775 and  0.80  for  monotonously  increasing  angles  of
+attack starting with values that are less  than  the  lowest  value  in  the
+onset region. From Figure 8 (Figure 23 of Bartels  1998),  the  symptoms  of
+buffet onset zone in terms of the angles  of  attack  range  is  as  follows
+(read out using scale):
+
+
+            • M( = 0.725          (                   ( = 4.13 – 4.80  deg
+            • M( = 0.775          (                   ( = 3.5   – 4
+              deg
+            • M( = 0.800          (                   ( = 1.46 – 2.26  deg
+
+The upper limit of the above interval is the limit where  buffet  has  fully
+set in, as seen in the experiment of McDevitt et  al.  Figure  1  shows  the
+lift evolution history in pseudo time that is indicated  in  terms  of  work
+units. The three histories correspond to ( = 3.5, 4.5 and 4.7 degrees at  M(
+= 0.725. All the three lift evolution histories in  Figure  1  have  settled
+down  in  about  300  work  units,  indicating  no  signs  of  shock-induced
+oscillation. When the curve for  (  =  4.7  degrees  is  seen  on  a  highly
+magnified scale, there are some small wiggles  that  probably  indicate  the
+first symptoms of buffet onset. However, when angle of attack  is  increased
+merely by  0.1  degree,  i.e.,  (  =  4.8  degrees,  the  situation  changes
+completely. As seen in Figure 2, lift  is  set  into  undamped  oscillations
+even  up  to  200  multigrid  cycles  (all  steady  state  computations  are
+completed in 20-50  multigrid  cycles  using  the  present  code).  This  is
+recognised as established basis of the  shock-induced  oscillations  or  the
+shock buffet onset.  This  study  is  further  supported  by  observing  the
+oscillatory nature of the surface pressure behind  the  shock.  Computations
+are continued further at angles of attack that increase  marginally.  Figure
+3(a), (b), (c) and (d) show the lift and pressure histories for ( = 5.0  and
+5.4 degrees. It is seen that not only  the  sustained  nature  of  lift  and
+pressure oscillations continues, but also the oscillations  become  somewhat
+more intense, as seen in the randomly oscillating amplitudes.
+.
+      The same nature of flow description is observed  at  M(  =  0.775  and
+0.80. Figure 4(a) and (b) show the lift and  pressure  histories  for  M(  =
+0.775 at ( = 2.5 degrees and Figure 5(a) and (b) show the  pressure  history
+for M( = 0.80 at ( = 1.4 degrees. All these figures show that the  lift  and
+pressure have stabilsed and these do not change  with  pseudo-time,  or  its
+fluctuation is insignificant. This, once again, is interpreted  as  flow  in
+the domain outside and below the shock induced buffet onset  zone.  Like  in
+the earlier case,  the  next  few  computations  at  M(  =  0.775  and  0.80
+demonstrate that in these cases too the nature of flow dramatically  changes
+with a small change in angle of attack. Figure 6(a), (b), (c) and  (d)  show
+undamped oscillations of lift and pressure at a post-shock location at  (  =
+2.9 and 3.5 degrees and M( = 0.775. These computations too  are  carried  on
+for sufficiently large number of multigrid cycles and it  is  observed  that
+the oscillations continue undiminished. This is seen to  mark  buffet  onset
+at M( = 0.775.
+
+
+      Finally, calculations to demonstrate shock buffet onset at M(  =  0.80
+were completed by computing flow at ( = 1.6, 2.0, and 3.0 degrees. The  case
+of (  =  1.4  has  already  been  discussed  above  where  no  shock-induced
+oscillations were observed. Figure 7(a), (b), (c), (d),  and  (e)  show  the
+oscillation of lift and post-shock pressure at ( = 1.6, 2.0 and  3  degrees.
+In each case, the oscillations persist  undamped,  indicating  shock-induced
+oscillations. These figures indicate that shock induced oscillations in  the
+flow have set in at these combinations of Mach number and angle of attack.
+
+
+      Figure 8 shows  the  buffet  onset  boundary  for  NACA  0012  airfoil
+estimated using the present  accelerated  Navier-Stokes  solver  for  steady
+flows. The computed results are compared with the  experimental  results  of
+McDevitt et al (1985) as well  as  with  the  computed  results  of  Edwards
+(1993), Girodroux-Lavagne and Le Balleur (1988) and  Bartels  (1995,  1998).
+The predicted shock buffet onset is seen  to  be  in  close  agreement  with
+these results. In fact, it may be  noted  that  the  buffet  onset  boundary
+computed in the present work lies in the  shaded  zone  in  all  the  cases,
+which is the zone of onset observed experimentally. Thus the present  method
+and the code based on that seem to predict the buffet  onset  well  for  the
+case studied here indicating that steady-state flow computation  methodology
+can be used to predict the buffet onset boundary. It must  be  re-emphasised
+that no claims regarding any aspect of the true time evolution of  the  flow
+are made. The buffet onset boundary estimation method described here  should
+be treated as a very useful engineering tool in the aircraft  design  cycle.
+The high acceleration used in the present  code  saves  enormous  amount  of
+time as compared with time accurate solvers that take  far  too  longer  CPU
+time, hence turn around time. Time accurate calculations are advisable  only
+when finer unsteady details are required.
+
+4. Conclusions
+
+     A steady  Navier-Stokes  flow  solver,  accelerated  using  multigrid,
+implicit residual smoothing  and  local  time  stepping  has  been  used  to
+estimate the shock-induced buffet onset boundary.  Using  this  steady-state
+code, a  basically  unsteady  flow  condition  that  involves  shock-induced
+oscillation has been computed. The main aim of these computations is to  use
+the present steady, accelerated Navier-Stokes solver to make an  engineering
+estimate of the buffet onset of an airfoil. This approach  is  justified  by
+recognising that a basically unsteady  flow  will  remain  unsteady  in  its
+nature and that the use of acceleration scheme will not  change  this  basic
+nature. In the present computations, buffet onset for  NACA  0012  has  been
+simulated well and it is seen to be in good agreement with the  experimental
+data.
+
+
+      No claim of time-accurate feature is made in  these  computations  and
+what is presented here is purely an engineering method to estimate  “whether
+shock buffet onset has begun or not” which is  a  significant  help  in  the
+preliminary aerodynamic design phase  of  the  aircraft.  Use  of  a  highly
+accelerated code makes these estimates extremely efficient and economical.
+
+
+References
+1. Bartels, R.E. (1995)  Boundary layer computations using the improved  k-(
+   turbulence model, Numerical Methods in Laminar and Turbulent Flow, Volume
+   9, Part 1, (Eds.) C. Taylor and D. Durbetaki, Pineridge Press, 1995,  pp.
+   561-572.
+
+2. Bartels, R.E. (1998)  Flow and turbulence  modeling  and  computation  of
+   shock buffet onset for conventional and supercritical airfoils,  NASA/TP-
+   1998-206908, February 1998.
+
+3. Edwards, J.W.  (1993)  Transonic shock  oscillations  calculated  with  a
+   new interactive boundary layer  coupling  method,  AIAA-93-0777,  January
+   1993.
+
+4. Gilan,  M.A.  (1995)  Navier-Stokes  simulations  of  self-excited  shock
+   induced oscillations, AIAA-95-1809, June 1995.
+
+5.  Girodroux-Lavigne,  P.,  Le   Balleur,   J.C.   (1988)   Time-consistent
+   computation of transonic buffet over airfoils, ONERA TP-1988-97, 1988.
+
+6. Lee, B.H.K. (1990)  Oscillatory shock motion caused by  transonic  shock-
+   boundary interaction, AIAA Journal, Vol. 28, 1990, pp. 942-944.
+
+7. McDevitt, J.B., Levy, L.L., Jr., Deiwert, G.S.   (1976)   Transonic  flow
+   about a thick circular-arc airfoil, AIAA Journal, Vol.  14,  No.  5,  May
+   1976, pp. 603-613.
+
+8.  McDevitt,  J.B.,  Okuno,  A.F.  (1985)   Static  and  dynamic   pressure
+   measurements on a NACA 0012 airfoil in  the  Ames  High  Reynolds  Number
+   Facility, NASA TP-2485, 1985.
+
+9. Martinelli, L. (1987) Calculations of  viscous  flows  with  a  multigrid
+   method, Ph.D. thesis, Dept. of Mechanical and Aerospace Engg.,  Princeton
+   University, October.
+
+10. Rumsey, C.L., Sanetrick, M.D., Biedron, R.T.,  Melson,  N.D.,  Parlette,
+   E.B. (1995) Efficiency and accuracy of  time-accurate  turbulent  Navier-
+   Stokes computations, Proc. 13th AIAA  Applied  Aerodynamics  Conf.,  June
+   1995, pp-1-15, Also AIAA-95-1835.
+
+11. Singh, J.P. (1995) Studies in multigrid acceleration of  some  equations
+   of interest in fluid dynamics,  Sadhana,  Academy  Proc.  in  Engg.  Sc.,
+   Indian Academy of Science, Vol 20, Part 6, Dec 1995, pp. 887-914.
+
+12.  Singh,  J.P.  (1996)  A  quantitative  study  of  grid  sensitivity  on
+   transonic Navier-Stokes solutions, Proc. Of 3rd Int’nl  Symp.  On  Expt’l
+   and Comp. Aerothermodynamics of Internal Flows, Beijing, China, Sept.  1-
+   6, 1996.
+
+13. Singh, J.P. (1999) Accelerated and robust  finite  volume  Navier-Stokes
+   solver for all speeds,  Sadhana,  Academy  Proc.  in  Engg.  Sc.,  Indian
+   Academy of Science, Vol. 24, Part I, February, 1999, pp. 121-146.
+
+
+
+Fig 1   Lift Evolution - No Shock Induced
+Fig.2  Lift Evolution - Shock Induced Oscillations
+Oscillations (M(= 0.725)
+   Just Set In  (M(= 0.725)
+
+
+    Figure 3(a)  Lift Oscillation History
+    Figure 3(b)  Pressure Oscillation History
+       M(=    0.725,    (    =    5    deg    ,    With     Shock     Buffet
+M(= 0.725, ( = 5 deg, With Shock Buffet
+
+
+  Figure 3(c)  Lift Oscillation History
+      Figure 3(d)  Pressure Oscillation History
+     M(=    0.725,    (     =     5.4     deg,     With     Shock     Buffet
+M(= 0.725, ( = 5.4 deg, With Shock Buffet
+
+
+
+ Figure 4(a)  Lift Oscillation History
+      Figure 4(b)  Pressure Oscillation History
+     M(=     0.775,     (     =     2.5     deg,     No     Shock     Buffet
+M(= 0.775, ( = 2.5 deg, No Shock Buffet
+
+
+     Figure 5(a)  Lift Oscillation History
+    Figure 5(b)  Pressure Oscillation History
+     M(= 0.80, ( = 1.4 deg, No Shock Buffet
+M(= 0.80, ( = 1.4 deg, No Shock Buffet.
+
+
+       Figure 6(a)  Lift Oscillation History
+   Figure 6(b)  Pressure Oscillation History
+       M(= 0.775, ( = 2.9 deg, With Shock  Buffet                        M(=
+0.775, ( = 2.9 deg, With Shock Buffet
+
+
+    Figure 6(c)  Lift Oscillation History
+Figure 6(d)  Pressure Oscillation History
+    M(= 0.775, ( = 3.5 deg,  With  Shock  Buffet                         M(=
+0.775, ( = 3.5 deg, With Shock Buffet
+
+
+  Figure 7(a)  Lift Oscillation History
+   Figure 7(b)  Pressure Oscillation History
+     M(=    0.80,     (     =     1.6     deg,     With     Shock     Buffet
+M(= 0.80, ( = 1.6 deg, With Shock Buffet
+
+
+
+
+
+   Figure 7(c)  Lift Oscillation History
+Figure 7(d)  Pressure Oscillation History
+      M(=    0.80,    (    =    2.0    deg    ,    With     Shock     Buffet
+M(= 0.80, ( = 2.0 deg, With Shock Buffet
+
+
+
+
+                 Figure 7(e)   Pressure Oscillation History
+
+                                                              M(= 0.80, (  =
+3.0 deg, With Shock Buffet
+
+
+     Figure 8   Comparison of Computed Buffet Onset on NACA 0012 Airfoil
+        (Present results superimposed on the results of Bartels 1998)
+                           -----------------------
+[pic]
+
+
+[pic]
+
+[pic]
+
+

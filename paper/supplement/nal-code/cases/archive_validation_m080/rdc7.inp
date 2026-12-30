@@ -1,0 +1,33 @@
+file for indexing- definitions of Navsto grid test                               
+                                                                                
+VARIABLE   nb lb ns  t  val       comment                                       
+------------------------------------------------------------------------        
+NBMAX                     1       1 block                                       
+MAXSEG                    3                                                     
+ILB         1           321       define block 1                                
+KLB         1            65                                                     
+NSON        1             1       Navsto                                       
+NSEG        1  3          3                                                     
+LBIJK       1  1  0       2                                                 
+LBIJK       1  1  1      65                                                     
+LBIJK       1  2  0       2                                                     
+LBIJK       1  2  1      65                                                     
+LBIJK       1  3  1      33       IBA                                           
+LBIJK       1  3  2     289       IBE                                           
+LBIJK       1  3  3     322       130 statt 129
+LBIJK       1  4  0       2       2 statt 1  last                         
+LBIJK       1  4  1     321                                                     
+                                            (0= neighbor-block inside)          
+                                            (E1= opposite direction)            
+LBTYP       1  1  1     500                 farfield                            
+LBTYP       1  2  1     500                 farfield                            
+LBTYP       1  3  1     201                 cut                                 
+LBTYP       1  3  2     300                 wall                                
+LBTYP       1  3  3     201                 cut                                 
+LBTYP       1  4  1     500                 farfield :2-il             
+NEIBOR      1  3  1  1    1                 /block                              
+NEIBOR      1  3  1  2    3                 /side                               
+NEIBOR      1  3  1  3  322                 /start- index                       
+NEIBOR      1  3  3  1    1                                                     
+NEIBOR      1  3  3  2    3                                                     
+NEIBOR      1  3  3  3   33                                                     
