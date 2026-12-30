@@ -10,7 +10,8 @@ namespace singh {
 
 // Compute local time step dt (convective + viscous spectral radii) and
 // Martinelli variable-coefficient IRS weights eps_xi, eps_eta.
-void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st);
+void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st,
+                              bool is_coarse_level = false);
 
 // Apply factored implicit residual smoothing:
 //   (1 - eps_xi * d_xixi)(1 - eps_eta * d_etaeta) R_bar = R

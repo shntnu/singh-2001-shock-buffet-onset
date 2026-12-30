@@ -61,6 +61,9 @@ struct Config {
     std::string coarse_dissipation = "fixed_2nd"; // "fixed_2nd" (eps0) or "full_jst"
     double coarse_eps0 = 0.20;     // Jameson/Martinelli coarse 2nd-diff damping (rho_MG ~ 0.70/cycle)
     double mg_prolong_irs_eps = 0.2; // Swanson & Radespiel (1991) constant IRS on prolongation
+    double mg_coarse_cfl = 0.0;    // optional coarse-level CFL override (0 = inherit fine cfl)
+    double mg_prolong_relax = 1.0; // prolongation correction relaxation factor in (0, 1]
+    double mg_max_rel_change = 0.0;// optional max relative rho/p change per coarse/prolong step (0 = off)
     bool fmg = true;               // Full Multigrid startup (auto-disabled if restart_file set)
     int fmg_cycles = 15;           // MG cycles per FMG level during startup
 
@@ -69,6 +72,7 @@ struct Config {
     std::string bl_fmax_mode = "degani_schiff"; // "degani_schiff" or "global"
     std::string bl_transition = "fully_turbulent"; // "fully_turbulent", "bl_natural", "forced"
     std::string bl_wake_y_mode = "min_vel";  // "min_vel" or "grid_cut"
+    bool bl_peak_interp = true;              // 3-pt quadratic (y_max, F_max) fit vs discrete cell j_peak
     double bl_x_tr = 0.0;                    // forced transition x/c
     double bl_kappa = 0.4;
     double bl_aplus = 26.0;
@@ -87,6 +91,7 @@ struct Config {
     double res_tol = 1e-10;                  // stop if log10(res/res0) <= log10(res_tol)
     int print_every = 10;
     int history_every = 1;
+    int snapshot_every = 0;                  // if > 0, dump surface_cycNNNNN.csv every N cycles
     std::vector<double> probes_x = {0.524, 0.630, 0.748};
 
     // Optional alpha continuation list (degrees): if non-empty, runs sequentially restarting from previous

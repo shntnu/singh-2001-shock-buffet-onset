@@ -309,19 +309,34 @@ void MultigridSolver::prolongate_correction(int coarse_l, int fine_l, double cl_
     }
 
     // 4. Add smoothed correction to fine state with positivity guard
+    const bool check_rel = (cfg.mg_max_rel_change > 0.0);
+    const double max_rel = cfg.mg_max_rel_change;
+    const int max_it = check_rel ? 12 : 8;
     #pragma omp parallel for schedule(static)
     for (int j = 0; j < fg.nj; ++j) {
         for (int i = 0; i < fg.ni; ++i) {
-            double relax = 1.0;
-            for (int it = 0; it < 8; ++it) {
-                double r_new  = fst.W(0, i, j) + relax * fst.dW(0, i, j);
-                double ru_new = fst.W(1, i, j) + relax * fst.dW(1, i, j);
-                double rv_new = fst.W(2, i, j) + relax * fst.dW(2, i, j);
-                double rE_new = fst.W(3, i, j) + relax * fst.dW(3, i, j);
+            const double r0 = fst.W(0, i, j);
+            const double ru0 = fst.W(1, i, j);
+            const double rv0 = fst.W(2, i, j);
+            const double rE0 = fst.W(3, i, j);
+            const double p0 = check_rel ? std::max(gm1 * (rE0 - 0.5 * (ru0 * ru0 + rv0 * rv0) / r0), 1e-6) : 1.0;
+            const double r_min = check_rel ? std::max(1e-6, (1.0 - max_rel) * r0) : 1e-6;
+            const double p_min = check_rel ? std::max(1e-6, (1.0 - max_rel) * p0) : 1e-6;
+            const double r_max = check_rel ? ((1.0 + 2.0 * max_rel) * r0) : 1e300;
+            const double p_max = check_rel ? ((1.0 + 2.0 * max_rel) * p0) : 1e300;
+
+            double relax = cfg.mg_prolong_relax;
+            for (int it = 0; it < max_it; ++it) {
+                double r_new  = r0  + relax * fst.dW(0, i, j);
+                double ru_new = ru0 + relax * fst.dW(1, i, j);
+                double rv_new = rv0 + relax * fst.dW(2, i, j);
+                double rE_new = rE0 + relax * fst.dW(3, i, j);
                 double p_new = (r_new > 1e-6)
                              ? gm1 * (rE_new - 0.5 * (ru_new * ru_new + rv_new * rv_new) / r_new)
                              : -1.0;
-                if (std::isfinite(p_new) && r_new > 1e-6 && p_new > 1e-6) {
+                double u2_new = (r_new > 1e-6) ? ((ru_new * ru_new + rv_new * rv_new) / (r_new * r_new)) : 1e300;
+                if (std::isfinite(p_new) && r_new > r_min && p_new > p_min
+                    && r_new <= r_max && p_new <= p_max && (!check_rel || u2_new <= 16.0)) {
                     fst.W(0, i, j) = r_new;
                     fst.W(1, i, j) = ru_new;
                     fst.W(2, i, j) = rv_new;

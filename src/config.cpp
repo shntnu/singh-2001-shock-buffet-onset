@@ -91,12 +91,16 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "coarse_dissipation") cfg.coarse_dissipation = val;
     else if (key == "coarse_eps0") cfg.coarse_eps0 = std::stod(val);
     else if (key == "mg_prolong_irs_eps") cfg.mg_prolong_irs_eps = std::stod(val);
+    else if (key == "mg_coarse_cfl") cfg.mg_coarse_cfl = std::stod(val);
+    else if (key == "mg_prolong_relax") cfg.mg_prolong_relax = std::stod(val);
+    else if (key == "mg_max_rel_change") cfg.mg_max_rel_change = std::stod(val);
     else if (key == "fmg") cfg.fmg = parse_bool(val);
     else if (key == "fmg_cycles") cfg.fmg_cycles = std::stoi(val);
     else if (key == "bl_tau_mode") cfg.bl_tau_mode = val;
     else if (key == "bl_fmax_mode") cfg.bl_fmax_mode = val;
     else if (key == "bl_transition") cfg.bl_transition = val;
     else if (key == "bl_wake_y_mode") cfg.bl_wake_y_mode = val;
+    else if (key == "bl_peak_interp") cfg.bl_peak_interp = parse_bool(val);
     else if (key == "bl_x_tr") cfg.bl_x_tr = std::stod(val);
     else if (key == "bl_kappa") cfg.bl_kappa = std::stod(val);
     else if (key == "bl_aplus") cfg.bl_aplus = std::stod(val);
@@ -113,6 +117,7 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "res_tol") cfg.res_tol = std::stod(val);
     else if (key == "print_every") cfg.print_every = std::stoi(val);
     else if (key == "history_every") cfg.history_every = std::stoi(val);
+    else if (key == "snapshot_every") cfg.snapshot_every = std::stoi(val);
     else if (key == "probes_x") cfg.probes_x = parse_double_list(val);
     else if (key == "alpha_sweep") cfg.alpha_sweep = parse_double_list(val);
     else {
@@ -199,7 +204,8 @@ void print_config_summary(const Config& cfg) {
               << " (FMG=" << (cfg.fmg ? "on" : "off") << ")\n"
               << "  BL model:   tau=" << cfg.bl_tau_mode << ", fmax=" << cfg.bl_fmax_mode
               << ", tr=" << cfg.bl_transition << ", Cwk=" << cfg.bl_cwk
-              << ", Ckleb=" << cfg.bl_ckleb << ", wake_y=" << cfg.bl_wake_y_mode << "\n";
+              << ", Ckleb=" << cfg.bl_ckleb << ", wake_y=" << cfg.bl_wake_y_mode
+              << ", peak_interp=" << (cfg.bl_peak_interp ? "on" : "off") << "\n";
 }
 
 } // namespace singh

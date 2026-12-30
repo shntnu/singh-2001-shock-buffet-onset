@@ -60,11 +60,12 @@ inline void thomas_solve_4comp(int n, const double* e,
 
 } // namespace
 
-void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st) {
+void compute_timestep_and_irs(const Grid& g, const Config& cfg, LevelState& st,
+                              bool is_coarse_level) {
     const int ni = g.ni;
     const int nj = g.nj;
-    const double cfl = cfg.cfl;
-    const double cfl_ratio = cfg.cfl / cfg.cfl_star;
+    const double cfl = (is_coarse_level && cfg.mg_coarse_cfl > 0.0) ? cfg.mg_coarse_cfl : cfg.cfl;
+    const double cfl_ratio = std::max(cfl, cfg.cfl) / cfg.cfl_star;
     const double sigma = cfg.sigma;
     const double cv = cfg.viscous ? cfg.cv_visc : 0.0;
     const double gamma_over_Re = cfg.gamma / cfg.reynolds;
@@ -251,6 +252,8 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
     const double gamma_rk = cfg.rk_gamma;
     const double gm1 = cfg.gamma - 1.0;
     const bool use_coarse_2nd = (is_coarse_level && cfg.coarse_dissipation == "fixed_2nd");
+    const bool check_rel = (cfg.mg_max_rel_change > 0.0);
+    const double max_rel = cfg.mg_max_rel_change;
 
     // Stage 0 preparation: save W0, evaluate viscous flux Qv(W0), spectral radii, dt, IRS weights
     update_thermodynamics_interior(g, cfg, st);
@@ -259,7 +262,7 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
 
     compute_viscous_flux(g, cfg, st);
     compute_spectral_radii(g, cfg, st);
-    compute_timestep_and_irs(g, cfg, st);
+    compute_timestep_and_irs(g, cfg, st, is_coarse_level);
 
     for (int m = 0; m < 5; ++m) {
         if (m > 0) {
@@ -343,39 +346,54 @@ void rk5_step(const Grid& g, const Config& cfg, LevelState& st,
         #pragma omp parallel for schedule(static) reduction(+:n_bad)
         for (int j = 0; j < nj; ++j) {
             for (int i = 0; i < ni; ++i) {
-                double r_new  = st.W0(0, i, j) - st.dW(0, i, j);
-                double ru_new = st.W0(1, i, j) - st.dW(1, i, j);
-                double rv_new = st.W0(2, i, j) - st.dW(2, i, j);
-                double rE_new = st.W0(3, i, j) - st.dW(3, i, j);
+                const double r0 = st.W0(0, i, j);
+                const double ru0 = st.W0(1, i, j);
+                const double rv0 = st.W0(2, i, j);
+                const double rE0 = st.W0(3, i, j);
+                const double p0 = check_rel ? std::max(gm1 * (rE0 - 0.5 * (ru0 * ru0 + rv0 * rv0) / r0), 1e-6) : 1.0;
+                const double r_min = check_rel ? std::max(1e-6, (1.0 - max_rel) * r0) : 1e-6;
+                const double p_min = check_rel ? std::max(1e-6, (1.0 - max_rel) * p0) : 1e-6;
+                const double r_max = check_rel ? ((1.0 + 2.0 * max_rel) * r0) : 1e300;
+                const double p_max = check_rel ? ((1.0 + 2.0 * max_rel) * p0) : 1e300;
+
+                double r_new  = r0  - st.dW(0, i, j);
+                double ru_new = ru0 - st.dW(1, i, j);
+                double rv_new = rv0 - st.dW(2, i, j);
+                double rE_new = rE0 - st.dW(3, i, j);
 
                 double p_new = (r_new > 1e-6)
                              ? gm1 * (rE_new - 0.5 * (ru_new * ru_new + rv_new * rv_new) / r_new)
                              : -1.0;
+                double u2_new = (r_new > 1e-6) ? ((ru_new * ru_new + rv_new * rv_new) / (r_new * r_new)) : 1e300;
 
-                if (!std::isfinite(p_new) || r_new <= 1e-6 || p_new <= 1e-6) {
-                    // Under-relax safely if a transient overshoot tries to push rho/p negative
+                if (!std::isfinite(p_new) || r_new <= r_min || p_new <= p_min
+                    || r_new > r_max || p_new > p_max || (check_rel && u2_new > 16.0)) {
+                    // Under-relax safely if a transient overshoot tries to push rho/p negative or jump wildly
                     double relax = 0.5;
                     bool ok = false;
-                    for (int it = 0; it < 8; ++it) {
-                        r_new  = st.W0(0, i, j) - relax * st.dW(0, i, j);
-                        ru_new = st.W0(1, i, j) - relax * st.dW(1, i, j);
-                        rv_new = st.W0(2, i, j) - relax * st.dW(2, i, j);
-                        rE_new = st.W0(3, i, j) - relax * st.dW(3, i, j);
+                    const int max_it = check_rel ? 12 : 8;
+                    for (int it = 0; it < max_it; ++it) {
+                        r_new  = r0  - relax * st.dW(0, i, j);
+                        ru_new = ru0 - relax * st.dW(1, i, j);
+                        rv_new = rv0 - relax * st.dW(2, i, j);
+                        rE_new = rE0 - relax * st.dW(3, i, j);
                         p_new = (r_new > 1e-6)
                               ? gm1 * (rE_new - 0.5 * (ru_new * ru_new + rv_new * rv_new) / r_new)
                               : -1.0;
-                        if (std::isfinite(p_new) && r_new > 1e-6 && p_new > 1e-6) {
+                        u2_new = (r_new > 1e-6) ? ((ru_new * ru_new + rv_new * rv_new) / (r_new * r_new)) : 1e300;
+                        if (std::isfinite(p_new) && r_new > r_min && p_new > p_min
+                            && r_new <= r_max && p_new <= p_max && (!check_rel || u2_new <= 16.0)) {
                             ok = true;
                             break;
                         }
                         relax *= 0.5;
                     }
                     if (!ok) {
-                        ++n_bad;
-                        r_new = st.W0(0, i, j);
-                        ru_new = st.W0(1, i, j);
-                        rv_new = st.W0(2, i, j);
-                        rE_new = st.W0(3, i, j);
+                        if (!check_rel) ++n_bad;
+                        r_new = r0;
+                        ru_new = ru0;
+                        rv_new = rv0;
+                        rE_new = rE0;
                     }
                 }
 

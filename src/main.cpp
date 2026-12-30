@@ -178,6 +178,12 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
             hist << "\n";
         }
 
+        if (cfg.snapshot_every > 0 && (cyc % cfg.snapshot_every == 0)) {
+            std::ostringstream sname;
+            sname << "surface_cyc" << std::setw(5) << std::setfill('0') << cyc << ".csv";
+            write_surface_csv((out_dir / sname.str()).string(), mg.grids[0], cfg, mg.levels[0]);
+        }
+
         if (cfg.print_every > 0 && (cyc % cfg.print_every == 0 || cyc == 1 || cyc == cfg.max_cycles)) {
             std::cout << "cyc=" << std::setw(5) << cyc
                       << " wu=" << std::fixed << std::setprecision(1) << std::setw(7) << mg.total_wu

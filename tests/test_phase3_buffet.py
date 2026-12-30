@@ -1,0 +1,295 @@
+"""Phase 3 verification tests: BL peak mechanism, MG posguard invariance, multi-Mach buffet boundary, and Figures 1-8."""
+
+from __future__ import annotations
+
+import csv
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SOLVER_BIN = REPO_ROOT / "build" / "singh_ns"
+EXP_DIR = REPO_ROOT / "experiments" / "phase3_buffet"
+FIG_DIR = REPO_ROOT / "figures"
+sys.path.insert(0, str(REPO_ROOT / "grids"))
+
+from generate_cgrid import generate_cgrid, write_binary_grid
+
+
+def _ensure_solver_built() -> Path:
+    if not SOLVER_BIN.exists():
+        subprocess.run(["cmake", "-S", "src", "-B", "build"], cwd=REPO_ROOT, check=True)
+        subprocess.run(["cmake", "--build", "build", "-j4"], cwd=REPO_ROOT, check=True)
+    return SOLVER_BIN
+
+
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    assert path.exists(), f"Missing Phase 3 CSV: {path}"
+    with open(path) as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) > 0, f"Empty Phase 3 CSV: {path}"
+    return rows
+
+
+def test_phase3_runtime_flags_preserve_symmetry_and_steady_invariance(tmp_path: Path) -> None:
+    """Verify --bl_peak_interp, --mg_coarse_cfl, --mg_max_rel_change, --mg_prolong_relax, and --snapshot_every."""
+    solver = _ensure_solver_built()
+    grid_path = tmp_path / "cgrid_97x25.x"
+    X, Y, _ = generate_cgrid(n_af=32, n_wake=16, n_eta=24, y1=5e-5, r_far=15.0)
+    write_binary_grid(grid_path, X, Y, n_wake=16, grid_type="cgrid")
+
+    # 1. Symmetric alpha = 0 deg with discrete BL peak (bl_peak_interp=false) + 2L-V posguard + snapshot_every
+    out_sym = tmp_path / "sym_nointerp_posguard"
+    subprocess.run(
+        [
+            str(solver),
+            "--grid", str(grid_path),
+            "--out_dir", str(out_sym),
+            "--mach", "0.725",
+            "--alpha", "0.0",
+            "--reynolds", "1.0e7",
+            "--viscous", "true",
+            "--turbulent", "true",
+            "--bl_cwk", "0.25",
+            "--bl_peak_interp", "false",
+            "--mg_levels", "2",
+            "--mg_cycle", "V",
+            "--mg_coarse_cfl", "3.5",
+            "--mg_prolong_relax", "0.75",
+            "--mg_max_rel_change", "0.25",
+            "--fmg", "false",
+            "--max_cycles", "30",
+            "--snapshot_every", "15",
+            "--print_every", "0",
+            "--res_tol", "0.0",
+        ],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    hist_sym = np.loadtxt(out_sym / "history.csv", delimiter=",", skiprows=1)
+    assert abs(float(hist_sym[-1, 8])) < 1e-11, f"Discrete BL peak broke alpha=0 symmetry: CL={hist_sym[-1, 8]}"
+    assert (out_sym / "surface_cyc00015.csv").exists()
+    assert (out_sym / "surface_cyc00030.csv").exists()
+
+    # 2. Steady fixed-point invariance between 2L-V posguard, un-guarded 2L-V, and 1L-SG
+    cls = {}
+    for tag, extra in [
+        (
+            "2lv_posguard",
+            [
+                "--mg_levels", "2",
+                "--mg_cycle", "V",
+                "--mg_coarse_cfl", "3.5",
+                "--mg_prolong_relax", "0.75",
+                "--mg_max_rel_change", "0.25",
+                "--max_cycles", "800",
+            ],
+        ),
+        (
+            "2lv_raw",
+            [
+                "--mg_levels", "2",
+                "--mg_cycle", "V",
+                "--max_cycles", "800",
+            ],
+        ),
+        (
+            "1lsg_raw",
+            [
+                "--mg_levels", "1",
+                "--max_cycles", "2000",
+            ],
+        ),
+    ]:
+        out_dir = tmp_path / tag
+        subprocess.run(
+            [
+                str(solver),
+                "--grid", str(grid_path),
+                "--out_dir", str(out_dir),
+                "--mach", "0.50",
+                "--alpha", "2.0",
+                "--reynolds", "1.0e6",
+                "--viscous", "true",
+                "--turbulent", "true",
+                "--bl_cwk", "0.25",
+                "--bl_peak_interp", "true",
+                "--fmg", "false",
+                "--print_every", "0",
+                "--res_tol", "1e-11",
+                *extra,
+            ],
+            cwd=REPO_ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        h = np.loadtxt(out_dir / "history.csv", delimiter=",", skiprows=1)
+        assert float(h[-1, 3]) <= -5.5, f"{tag} failed to converge: log10(R/R0)={h[-1, 3]}"
+        cls[tag] = float(h[-1, 8])
+
+    assert abs(cls["2lv_posguard"] - cls["2lv_raw"]) < 5e-6, (
+        f"2L-V posguard altered 2L-V steady fixed point: {cls['2lv_posguard']:.8f} vs {cls['2lv_raw']:.8f}"
+    )
+    assert abs(cls["2lv_posguard"] - cls["1lsg_raw"]) < 1e-4, (
+        f"2L-V posguard disagreed with 1L-SG steady fixed point: {cls['2lv_posguard']:.6f} vs {cls['1lsg_raw']:.6f}"
+    )
+
+
+def test_mechanism_audit_discrete_bl_peak_and_mg_posguard() -> None:
+    """Verify Task 1a (non-monotonic discrete BL chattering) and Task 1b (posguard MG stability & onset)."""
+    rows = _read_csv(EXP_DIR / "mechanism_audit_m0725.csv")
+    assert len(rows) == 118
+
+    # Task 1a: Discrete BL peak (bl_peak_interp=false, C_wk=1.0) produces O(1e-3..1e-2) oscillations
+    # at alpha >= 4.5 deg, AND chatters non-monotonically below physical onset when y_max straddles cell interfaces.
+    a2b = {float(r["alpha_deg"]): float(r["dCL_Q4_ptp"]) for r in rows if r["series"] == "A2b_cwk1.0_4LW_nointerp_global_pre"}
+    assert a2b[3.8] > 3e-3 and a2b[4.0] > 3e-3
+    assert a2b[4.2] < 2e-5  # Quiet cell interior at 4.2 deg
+    assert a2b[4.3] > 1e-3 and a2b[4.4] > 2e-3
+
+    a1c = {float(r["alpha_deg"]): float(r["dCL_Q4_ptp"]) for r in rows if r["series"] == "A1c_m0775_cwk1.0_4LW_nointerp_ds"}
+    assert a1c[2.5] < 1e-5
+    assert a1c[2.6] > 1.5e-3 and a1c[2.7] > 1.5e-3
+    assert a1c[2.8] < 2e-4  # Non-monotonic dip at 2.8 deg
+    assert a1c[2.9] > 3e-3
+
+    # Task 1b: All positivity-guarded MG series execute 100% crash-free up to alpha = 5.4 deg
+    for guarded_series in (
+        "B1b_cwk0.25_2LV_posguard",
+        "B2_cwk0.25_3LV_posguard",
+        "B4_cwk0.25_3L_custom4_16_32_posguard",
+        "B5_cwk0.25_4LW_posguard",
+        "B7_cwk0.50_2LV_posguard",
+    ):
+        sub = [r for r in rows if r["series"] == guarded_series]
+        assert len(sub) >= 6
+        assert all(r["status"] != "diverged" for r in sub), f"{guarded_series} diverged unexpectedly"
+
+    # Both 2L-V posguard and 3L-V posguard reproduce exact alpha = 4.7 -> 4.8 deg onset at M = 0.725
+    for v_series in ("B1b_cwk0.25_2LV_posguard", "B2_cwk0.25_3LV_posguard"):
+        m = {float(r["alpha_deg"]): float(r["dCL_Q4_ptp"]) for r in rows if r["series"] == v_series}
+        assert m[4.7] < 3e-3
+        assert m[4.8] > 3e-2
+
+    # Intermediate C_wk = 0.50 shifts onset smoothly upward from 4.8 deg to 5.4 deg
+    b6 = {float(r["alpha_deg"]): float(r["dCL_Q4_ptp"]) for r in rows if r["series"] == "B6_cwk0.50_1LSG"}
+    assert b6[4.8] < 1e-3 and b6[5.2] < 1.5e-3
+    assert b6[5.4] > 2e-3 and b6[5.8] > 8e-3
+
+
+def test_multi_mach_buffet_onset_boundary_and_steady_probes() -> None:
+    """Verify Task 2 multi-Mach onset monotonicity, steady local pressure accuracy, and C_wk=1.0 suppression."""
+    b_rows = _read_csv(EXP_DIR / "buffet_onset_boundary.csv")
+    s_rows = _read_csv(EXP_DIR / "multi_mach_buffet_sweeps.csv")
+
+    b_2lv = sorted([r for r in b_rows if "2LV" in r["series"]], key=lambda r: float(r["mach"]))
+    assert [float(r["mach"]) for r in b_2lv] == [0.7, 0.725, 0.75, 0.775, 0.8]
+
+    alphas = [float(r["alpha_onset_deg"]) for r in b_2lv]
+    cl_crits = [float(r["CL_critical_pre"]) for r in b_2lv]
+    assert alphas == [5.5, 4.8, 4.0, 3.1, 2.2]
+    for i in range(len(alphas) - 1):
+        assert alphas[i] > alphas[i + 1]
+        assert cl_crits[i] > cl_crits[i + 1]
+
+    # Steady pre-onset local pressure probes (Figs. 4b & 5b) within <= 2% of Singh (2001)
+    m775_25 = next(r for r in s_rows if r["series"] == "M0775_2LV_cwk025" and float(r["alpha_deg"]) == 2.5)
+    p524_err = abs(float(m775_25["p524_mean_Q4"]) - 0.695) / 0.695
+    assert p524_err <= 0.02, f"M=0.775 alpha=2.5 p*(0.524) error {p524_err*100:.2f}% > 2%"
+
+    m800_14 = next(r for r in s_rows if r["series"] == "M0800_2LV_cwk025" and float(r["alpha_deg"]) == 1.4)
+    p748_err = abs(float(m800_14["p748_mean_Q4"]) - 1.100) / 1.100
+    assert p748_err <= 0.02, f"M=0.800 alpha=1.4 p*(0.748) error {p748_err*100:.2f}% > 2%"
+
+    # Critical lift invariance between 2L-V and 1L-SG at M = 0.775
+    b775_2lv = next(r for r in b_rows if r["series"] == "M0775_2LV_cwk025")
+    b775_1lsg = next(r for r in b_rows if r["series"] == "M0775_1LSG_cwk025")
+    assert abs(float(b775_2lv["CL_critical_pre"]) - float(b775_1lsg["CL_critical_pre"])) < 0.002
+
+    # Universal C_wk = 1.0 buffet suppression across M = 0.775 (to 4.0 deg) and M = 0.800 (to 3.0 deg)
+    for cwk1_series in ("M0775_4LW_cwk100", "M0800_4LW_cwk100"):
+        sub = [r for r in s_rows if r["series"] == cwk1_series]
+        assert len(sub) == 5
+        assert all(float(r["dCL_Q4_ptp"]) < 5e-4 for r in sub)
+
+
+def test_one_sided_shock_buffet_cycle_verification() -> None:
+    """Verify M = 0.725, alpha = 5.4 deg oscillation is upper-surface shock buffet, not Karman TE shedding."""
+    snaps = _read_csv(EXP_DIR / "m0725_a540_cycle_snapshots.csv")
+    assert len(snaps) == 50
+
+    lower_min_cfs = [float(r["lower_min_Cf"]) for r in snaps]
+    xs_grads = [float(r["xs_grad"]) for r in snaps]
+    sep_fracs = [float(r["sep_frac"]) for r in snaps]
+    cls = [float(r["CL"]) for r in snaps]
+
+    # Lower surface remains strictly attached (Cf > 0) at every snapshot in the cycle
+    assert min(lower_min_cfs) > 0.001
+    # Upper shock translates across ~8% chord while lift oscillates by > 0.50
+    assert 0.25 <= min(xs_grads) < max(xs_grads) <= 0.42
+    assert max(xs_grads) - min(xs_grads) >= 0.06
+    assert 0.55 <= min(sep_fracs) < max(sep_fracs) <= 0.76
+    assert max(cls) - min(cls) > 0.45
+
+
+def test_m0725_operator_invariance_and_physical_cl_crit_invariance() -> None:
+    """Verify Task 3 operator invariance of alpha_onset=4.8 deg, CFL^-1 period scaling, and vortex CL_crit invariance."""
+    op_rows = _read_csv(EXP_DIR / "operator_sensitivity_m0725.csv")
+    mach_rows = _read_csv(EXP_DIR / "multi_mach_buffet_sweeps.csv")
+
+    def series_map(rows: list[dict[str, str]], name: str) -> dict[float, dict[str, str]]:
+        return {float(r["alpha_deg"]): r for r in rows if r["series"] == name}
+
+    base = series_map(mach_rows, "M0725_2LV_cwk025")
+    cfl35 = series_map(op_rows, "OP_2LV_cfl3.5_consistent")
+    cfl65 = series_map(op_rows, "OP_2LV_cfl6.5_consistent")
+    s_irs = series_map(op_rows, "OP_2LV_strong_irs_cflstar2.0")
+    no_irs = series_map(op_rows, "OP_1LSG_no_irs_cfl2.0_long")
+
+    # Exact alpha = 4.7 deg (damped) -> 4.8 deg (sustained buffet) across all consistent operators
+    for m in (base, cfl35, cfl65, s_irs, no_irs):
+        assert m[4.7]["status"] != "buffet" and float(m[4.7]["dCL_Q4_ptp"]) < 4e-3
+        assert m[4.8]["status"] == "buffet" and float(m[4.8]["dCL_Q4_ptp"]) > 3e-2
+
+    # Pseudo-time WU period scales inversely with CFL at both alpha = 4.8 and 5.4 deg
+    assert float(cfl35[4.8]["period_wu"]) > float(base[4.8]["period_wu"]) > float(cfl65[4.8]["period_wu"])
+    assert float(cfl35[5.4]["period_wu"]) > float(base[5.4]["period_wu"]) > float(cfl65[5.4]["period_wu"])
+
+    # Physical critical-state invariance under far-field point-vortex BC:
+    # alpha_onset shifts by -0.2 deg (4.8 -> 4.6 deg), while pre-onset CL_crit, xs_sonic, and sep_frac match to 4 digits!
+    vor = series_map(op_rows, "PH_2LV_vortex_on")
+    assert vor[4.5]["status"] != "buffet" and vor[4.6]["status"] == "buffet"
+    assert abs(float(vor[4.5]["CL_mean_Q4"]) - float(base[4.7]["CL_mean_Q4"])) < 0.001
+    assert abs(float(vor[4.5]["xs_sonic_end"]) - float(base[4.7]["xs_sonic_end"])) < 0.001
+    assert abs(float(vor[4.5]["sep_frac_end"]) - float(base[4.7]["sep_frac_end"])) < 1e-4
+
+
+def test_phase3_figures_and_configs_present() -> None:
+    """Verify all reproduced Singh Figures 1-8, synthesis plot, cached plot CSVs, and configs exist."""
+    expected_figs = [
+        "fig1_m0725_preonset_steady.png",
+        "fig2_m0725_buffet_onset.png",
+        "fig3_m0725_postonset_buffet.png",
+        "fig4_m0775_preonset_steady.png",
+        "fig5_m0800_preonset_steady.png",
+        "fig6_m0775_buffet_onset.png",
+        "fig7_m0800_buffet_onset.png",
+        "fig8_buffet_onset_boundary.png",
+        "phase3_operator_and_mechanism_audit.png",
+    ]
+    for fname in expected_figs:
+        fpath = FIG_DIR / fname
+        assert fpath.exists() and fpath.stat().st_size > 50_000, f"Missing or empty figure: {fpath}"
+
+    for csv_name in ("fig1_to_fig7_timeseries.csv", "m0725_a540_surface_phases.csv"):
+        cpath = EXP_DIR / csv_name
+        assert cpath.exists() and cpath.stat().st_size > 10_000, f"Missing plot cache CSV: {cpath}"
+
+    for mach_tag in ("m0700", "m0725", "m0750", "m0775", "m0800"):
+        cfg_path = EXP_DIR / "configs" / f"{mach_tag}_2lv_cwk025.cfg"
+        assert cfg_path.exists() and cfg_path.stat().st_size > 100, f"Missing config: {cfg_path}"

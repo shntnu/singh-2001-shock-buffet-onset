@@ -257,7 +257,9 @@ void compute_baldwin_lomax(const Grid& g, const Config& cfg, LevelState& st) {
 
         double y_max = y_arr[j_peak];
         double F_max = F_peak;
-        refine_peak_quadratic(y_arr.data(), F_arr.data(), j_peak, j_search_end + 1, y_max, F_max);
+        if (cfg.bl_peak_interp) {
+            refine_peak_quadratic(y_arr.data(), F_arr.data(), j_peak, j_search_end + 1, y_max, F_max);
+        }
 
         if (F_max <= 1e-12 || y_max <= 1e-12) {
             for (int j = 0; j < nj; ++j) st.mu_t(i, j) = 0.0;
@@ -363,7 +365,7 @@ void compute_baldwin_lomax(const Grid& g, const Config& cfg, LevelState& st) {
                 } else {
                     s0 = s_prof[k_best];
                     // Smooth 3-point quadratic minimum if strictly interior
-                    if (k_best > 0 && k_best < n_tot - 1) {
+                    if (cfg.bl_peak_interp && k_best > 0 && k_best < n_tot - 1) {
                         double h1 = s_prof[k_best] - s_prof[k_best - 1];
                         double h2 = s_prof[k_best + 1] - s_prof[k_best];
                         if (h1 > 1e-15 && h2 > 1e-15) {
@@ -427,7 +429,9 @@ void compute_baldwin_lomax(const Grid& g, const Config& cfg, LevelState& st) {
                 }
 
                 double ym = y_side[jp], Fm = Fp;
-                refine_peak_quadratic(y_side.data(), F_side.data(), jp, static_cast<int>(F_side.size()), ym, Fm);
+                if (cfg.bl_peak_interp) {
+                    refine_peak_quadratic(y_side.data(), F_side.data(), jp, static_cast<int>(F_side.size()), ym, Fm);
+                }
                 if (Fm <= 1e-12 || ym <= 1e-12) {
                     F_wake_out = 0.0;
                     y_max_out = 1.0;
