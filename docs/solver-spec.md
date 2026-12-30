@@ -3,7 +3,12 @@
 **Target paper:** J. P. Singh (2001), *"Estimation of shock-induced buffet onset"*, *Acta Mechanica* **151**(3–4), 245–253 ([`paper/singh-2001-shock-buffet-onset.pdf`](../paper/singh-2001-shock-buffet-onset.pdf)).  
 **Target metrics:** [`docs/repro-targets.md`](repro-targets.md).
 
-This document records the Phase 0 literature lock-in from Singh (1995) [11], Singh (1996) [12], Singh (1999) [13], Jameson (1985), Martinelli, Jameson & Grasso (1986), Martinelli & Jameson (1988) (journal/conference formulation of Martinelli 1987 [9]), Swanson & Turkel (1987), Radespiel, Rossow & Swanson (1990), Swanson & Radespiel (1991), Thomas & Salas (1986), and Edwards (1993) [10], resolves the unspecified numerical details, and defines the concrete Phase 1–2 implementation and validation plan.
+This document records the Phase 0 literature lock-in from Singh (1995) [11], Singh (1996) [12], Singh (1999) [13], Jameson (1985), Martinelli, Jameson & Grasso (1986), Martinelli & Jameson (1988) (journal/conference formulation of Martinelli 1987 [9]), Swanson & Turkel (1987), Radespiel, Rossow & Swanson (1990), Swanson & Radespiel (1991), Thomas & Salas (1986), and Edwards (1993) [10], resolves the unspecified numerical details, and defines the Phase 1–2 implementation and validation plan.
+
+> **Implementation & Phase 1–3 Resolution Note:** All subsystems specified below are implemented in [`grids/`](../grids/) and [`src/`](../src/). Three operational details resolved during verification are documented in the phase reports and exposed as runtime flags in [`src/config.hpp`](../src/config.hpp):
+> 1. **2D Martinelli-scaled IRS threshold (`cfl_star = 2.5` default vs. 1D `4.0`):** Calibrated via 2D Fourier/multigrid eigenvalue analysis in [`docs/phase1-verification.md`](phase1-verification.md) §3.1 (`CFL = 5.0`, `CFL/CFL* = 2.0`, `coarse_eps0 = 0.20`).
+> 2. **Wake-cut parabolic timestep bound:** Added in [`docs/phase2-validation.md`](phase2-validation.md) §2.2 so wake-cut viscous $\Delta t$ bounds face-averaged $\mu_t$ without altering spatial residuals.
+> 3. **Phase 3 buffet-onset protocol (`bl_cwk = 0.25`, `2L-V` steady-invariant positivity guard, and `--bl_peak_interp` toggle):** Documented in [`docs/phase3-buffet-reproduction.md`](phase3-buffet-reproduction.md) §2 (`C_wk = 1.0` suppresses shock buffet across all Mach numbers; `2L-V` with `mg_coarse_cfl = 3.5, mg_prolong_relax = 0.75, mg_max_rel_change = 0.25` eliminates coarse-grid density undershoots while preserving exact steady fixed points).
 
 ---
 
