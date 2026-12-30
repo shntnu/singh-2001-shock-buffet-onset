@@ -19,7 +19,7 @@ This repository implements from scratch a C++20 cell-centered finite-volume 2D c
 | **Phase 1** | Grid & solver fundamental gates | Positive cell volumes across all 4 MG levels, freestream preservation $< 10^{-14}$, $\alpha = 0^\circ$ turbulent symmetry $|C_L| = 0$, Blasius $C_f$ within $1.88\%$, Thomas–Salas inviscid & Swanson–Turkel $Re=5000$ laminar benchmarks, 5–7 order MG/SG equivalence. | [`docs/phase1-verification.md`](docs/phase1-verification.md) |
 | **Phase 2** | Steady pre-onset baselines & 99-run OFAT audit | Martinelli & Jameson (1988) `CCS-B` matched to $+1.80\%, +0.41\%, -0.10\%$ on $C_L$; steady local pressures matched to **`+1.63%`** ($M=0.775, 2.5^\circ, x=0.524$) and **`+0.21%`** ($M=0.800, 1.4^\circ, x=0.748$); uniform $+0.033\text{–}0.036$ ($\sim 0.18^\circ$) lift offset vs. Singh attributed via 99-run OFAT matrix + $O(1/R_{\text{far}})$ bound down to $6c$ while matching McDevitt & Okuno free-air $C_n$. | [`docs/phase2-validation.md`](docs/phase2-validation.md) |
 | **Phase 3** | Mechanism resolution, Figs. 1–8 & operator invariance | Showed Swanson–Radespiel $C_{wk}=1.0$ suppresses buffet completely across all Mach numbers while original BL $C_{wk}=0.25$ (`2L-V` & `1L-SG`) reproduces monotonic onset across $M_\infty \in [0.70, 0.80]$ (**exact $4.8^\circ$ at $M=0.725$**, $3.1^\circ$ vs. $2.9^\circ$ at $0.775$, $2.2^\circ\text{–}2.3^\circ$ settled at $9000\text{ WU}$ vs. $1.6^\circ$ at $0.800$); audited discrete vs. parabolic BL peak chattering and operator invariance. | [`docs/phase3-buffet-reproduction.md`](docs/phase3-buffet-reproduction.md) |
-| **Phase 4** | Review hardening, hysteresis, NAL/DLR mechanism, $641\times 129$ grid & BDF2 URANS | Unclipped fine-grid RK5 updates, clean-checkout plot caches & cycle-locked integer-period windowing (`WP1`); $O(1/R_{\text{far}})$ lift bound, zero hysteresis at $M=0.725$ ($4.7^\circ \leftrightarrow 4.8^\circ$), & $9000\text{ WU}$ $M=0.800$ settling (`WP2`); Euler-coarse FAS + BL lag/relaxation resolving $4\text{L-W}$ onset and proving post-onset $\overline{C_L}$ rollover is intrinsic to separated $C_{wk}=0.25$ (`WP3`); $641\times 129$ fine-grid invariance ($C_{L,\text{crit}} = 0.663$, $\alpha_{\text{onset}} = 4.5^\circ$) & physical BDF2 dual-time URANS confirming exact $4.7^\circ \to 4.8^\circ$ onset and $\bar{f} \approx 0.28\text{–}0.34$ (`WP4`). | [`docs/phase2-validation.md`](docs/phase2-validation.md)<br>[`docs/phase3-buffet-reproduction.md`](docs/phase3-buffet-reproduction.md)<br>[Issue #1](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/1) |
+| **Phase 4** | Review hardening, hysteresis, NAL/DLR mechanism, $641\times 129$ grid, BDF2 URANS & archival ablation | Unclipped fine-grid RK5 updates, clean-checkout plot caches & cycle-locked integer-period windowing (`WP1`); $O(1/R_{\text{far}})$ lift bound, zero hysteresis at $M=0.725$ ($4.7^\circ \leftrightarrow 4.8^\circ$), & $9000\text{ WU}$ $M=0.800$ settling (`WP2`); Euler-coarse FAS + BL lag/relaxation resolving $4\text{L-W}$ onset and proving post-onset $\overline{C_L}$ rollover is intrinsic to separated $C_{wk}=0.25$ (`WP3`); $641\times 129$ fine-grid invariance ($C_{L,\text{crit}} = 0.663$, $\alpha_{\text{onset}} = 4.5^\circ$) & physical BDF2 dual-time URANS confirming exact $4.7^\circ \to 4.8^\circ$ onset and $\bar{f} \approx 0.28\text{–}0.34$ (`WP4`); archival-ingredient ablation in C++ & `cod1.f` (`WP5`) showing `c7.inp` closes ~35–40% of `[S2]`, JST dissipation & wall-ghost 4th-diff dominate the remaining gap (not `REAL*4`), and `C_kleb=0.52` stays damped under `C_wk=1.0` while shifting `C_wk=0.25` buffet `0.2°–0.3°` earlier. | [`docs/phase2-validation.md`](docs/phase2-validation.md)<br>[`docs/phase3-buffet-reproduction.md`](docs/phase3-buffet-reproduction.md)<br>[Issue #1](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/1) |
 | **Supplement** | Original NAL archive, Fortran 77 solver & reference runs | Preserves verbatim NAL `ns2d_mg` (`cod1.f`), archived `321×65` NACA 0012 grid (`c7.inp`), Word manuscripts & 20 high-res figure plates; documents all recovered numerical details (`RD-*` & `repo-crosswalk.csv`), including `C_kleb = 0.52`, `C_wk = 1.00` wake smoothing/cap, and `32/16/4` V-cycles; unmodified `cod1.f` reproduces all 13 Figs. 1–7 cases within `0.37%` on $C_L$ at Singh's `~10⁻³` oscillation scale. | [`paper/supplement/README.md`](paper/supplement/README.md)<br>[`paper/supplement/recovered-details.md`](paper/supplement/recovered-details.md) |
 
 ---
@@ -52,9 +52,11 @@ uv run python experiments/phase3_buffet/run_phase3_sweeps.py
 uv run python experiments/phase3_buffet/run_wp2_audits.py --stage all
 uv run python experiments/phase3_buffet/run_wp3_mechanism.py --stage all
 uv run python experiments/phase3_buffet/run_wp4_urans_and_finegrid.py --stage all
+uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all
 uv run python figures/plot_phase2_validation.py
 uv run python figures/plot_phase3_singh_figures.py
 uv run python figures/plot_phase4_synthesis.py
+uv run python figures/plot_wp5_archival_ablation.py
 ```
 
 ---
@@ -72,7 +74,7 @@ uv run python figures/plot_phase4_synthesis.py
   - [`figures/fig8_buffet_onset_boundary.png`](figures/fig8_buffet_onset_boundary.png) — Fig. 8: Multi-Mach buffet-onset boundary across $M_\infty \in [0.70, 0.80]$ plotted in **both** $(M_\infty, \alpha_{\text{onset}})$ and $(M_\infty, C_{L,\text{onset}})$ against McDevitt & Okuno (1985), Bartels (1998), Girodroux-Lavigne & Le Balleur (1988/1993), Edwards (1993), and Singh (2001).
 - **Validation, Diagnostic & Archival Reference Figures:**
   - [`figures/phase2_martinelli_jameson_1988.png`](figures/phase2_martinelli_jameson_1988.png), [`figures/phase2_mcdevitt_okuno_cp.png`](figures/phase2_mcdevitt_okuno_cp.png), [`figures/phase2_singh_s1_s5_steady.png`](figures/phase2_singh_s1_s5_steady.png), [`figures/phase2_ofat_sensitivity.png`](figures/phase2_ofat_sensitivity.png)
-  - [`figures/phase3_pilot_m0725.png`](figures/phase3_pilot_m0725.png), [`figures/phase3_operator_and_mechanism_audit.png`](figures/phase3_operator_and_mechanism_audit.png), [`figures/phase4_wp2_wp4_synthesis.png`](figures/phase4_wp2_wp4_synthesis.png)
+  - [`figures/phase3_pilot_m0725.png`](figures/phase3_pilot_m0725.png), [`figures/phase3_operator_and_mechanism_audit.png`](figures/phase3_operator_and_mechanism_audit.png), [`figures/phase4_wp2_wp4_synthesis.png`](figures/phase4_wp2_wp4_synthesis.png), [`figures/phase4_wp5_archival_ablation.png`](figures/phase4_wp5_archival_ablation.png)
   - [`figures/nal_reference_cl_histories.png`](figures/nal_reference_cl_histories.png), [`figures/nal_reference_onset_and_amplitude.png`](figures/nal_reference_onset_and_amplitude.png) — Original NAL Fortran 77 (`cod1.f`) reference runs vs. Singh (2001) Figs. 1–7 and C++ Phase 3 sweeps.
 
 ---
@@ -90,13 +92,13 @@ uv run python figures/plot_phase4_synthesis.py
 │   ├── solver-spec.md          # Mathematical & numerical solver specification
 │   ├── phase1-verification.md  # Grid & solver fundamental verification report
 │   ├── phase2-validation.md    # Steady validation, cross-checks & OFAT / R_far report
-│   └── phase3-buffet-reproduction.md # Mechanism resolution, Figs. 1-8, WP2-WP4 & URANS report
+│   └── phase3-buffet-reproduction.md # Mechanism resolution, Figs. 1-8, WP2-WP5 & URANS report
 ├── grids/                      # 321x65 & 641x129 algebraic C-grid generator & inspection tools
 ├── src/                        # From-scratch C++20 2D compressible RANS/URANS + BL + FAS MG solver
 ├── experiments/
 │   ├── nal_reference/          # Original NAL Fortran 77 reference runner & compact CSVs (13 cases)
 │   ├── phase2_steady/          # Steady validation, OFAT & compact R_far bound CSVs
-│   └── phase3_buffet/          # Phase 3 & WP2-WP4 runners, .cfg files, plot caches & summary CSVs
+│   └── phase3_buffet/          # Phase 3 & WP2-WP5 runners, .cfg files, plot caches & summary CSVs
 ├── figures/                    # Plotting scripts & verified PNG figures (Figs. 1-8 + synthesis plots)
-└── tests/                      # 38 automated pytest verification tests (Phases 1-4)
+└── tests/                      # 39 automated pytest verification tests (Phases 1-4)
 ```

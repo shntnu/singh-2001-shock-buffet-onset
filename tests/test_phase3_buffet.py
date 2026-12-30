@@ -748,5 +748,65 @@ def test_wp4_bdf2_physical_dual_time_urans_and_live_verification(tmp_path: Path)
     assert cwk1_50["status"] == "damped" and float(cwk1_50["dCL_ptp"]) < 1e-3
 
 
+def test_wp5_archival_ablation_data_and_plot_regeneration(tmp_path: Path) -> None:
+    """Verify WP5 archival-ingredient ablation CSVs (steady, cod1.f causal, buffet) and clean-checkout plot."""
+    # 1. Steady lift waterfall on S1/S4/S5 (15 rows)
+    steady_rows = _read_csv(EXP_DIR / "wp5_steady_ablation.csv")
+    assert len(steady_rows) == 15
+    s_map = {(r["variant"], r["case_id"]): r for r in steady_rows}
+    for cid in ("S1", "S4", "S5"):
+        cl_repo = float(s_map[("V0_repo_cwk100_ck030", cid)]["CL"])
+        cl_c7 = float(s_map[("V1_c7_cwk100_ck030", cid)]["CL"])
+        cl_ck52 = float(s_map[("V2_c7_cwk100_ck052", cid)]["CL"])
+        # Archived c7.inp mesh alone lowers steady CL by > 0.010 across all three targets
+        assert cl_repo - cl_c7 > 0.010, f"{cid}: expected c7.inp to lower CL > 0.010 (got {cl_repo - cl_c7:.5f})"
+        # C_kleb = 0.52 changes attached steady CL by < 0.001
+        assert abs(cl_ck52 - cl_c7) < 0.001
 
+    # 2. Controlled causal ablation on scratch cod1.f at S1 (8 rows)
+    f77_rows = {r["mutation"]: r for r in _read_csv(EXP_DIR / "wp5_cod1f_causal_ablation.csv")}
+    assert len(f77_rows) == 8
+    m1 = f77_rows["M1_cod1f_real8"]
+    m6 = f77_rows["M6_cod1f_wall_B1"]
+    m7 = f77_rows["M7_cod1f_half_diss"]
+    # REAL*8 preserves cod1.f's ~8.4e-4 residual floor and barely moves CL
+    assert abs(float(m1["dCL_vs_M0"])) < 5e-4
+    assert float(m1["res_final"]) > 5e-4
+    # Wall stencil B1 and halved JST dissipation are the dominant steady-lift shifts
+    assert float(m6["dCL_vs_M0"]) > 0.004
+    assert float(m7["dCL_vs_M0"]) > 0.007
 
+    # 3. Buffet onset & amplitude ablation on c7.inp (28 rows)
+    buf_rows = _read_csv(EXP_DIR / "wp5_buffet_ablation.csv")
+    assert len(buf_rows) == 28
+    b_map = {(r["series"], round(float(r["mach"]), 3), round(float(r["alpha_deg"]), 2)): r for r in buf_rows}
+    for s_cwk1 in ("WP5_C1_c7_cwk100_ck030", "WP5_C2_c7_cwk100_ck052", "WP5_C3_c7_archBL_cwk100"):
+        for m, a in ((0.725, 4.7), (0.725, 4.8)):
+            row = b_map[(s_cwk1, m, a)]
+            assert row["status"] == "steady" and float(row["dCL_Q4_ptp"]) < 5e-4
+        for m, a in ((0.725, 5.4), (0.800, 2.0), (0.800, 2.3)):
+            row = b_map[(s_cwk1, m, a)]
+            assert row["status"] != "buffet"
+            assert float(row["dCL_Q4_ptp"]) < float(row["dCL_Q3_ptp"])
+
+    # Under physical C_wk=0.25, C_kleb=0.52 shifts buffet earlier (M=0.80 2.0 deg, M=0.725 4.5 deg)
+    c4_m80_20 = b_map[("WP5_C4_c7_cwk025_ck052", 0.800, 2.0)]
+    c4_m725_45 = b_map[("WP5_C4_c7_cwk025_ck052", 0.725, 4.5)]
+    assert c4_m80_20["status"] == "buffet" and float(c4_m80_20["dCL_Q4_ptp"]) > 0.01
+    assert c4_m725_45["status"] == "buffet" and float(c4_m725_45["dCL_Q4_ptp"]) > 0.20
+
+    # 4. Clean-checkout plot regeneration into tmp_path + tracked PNG check
+    tracked_png = REPO_ROOT / "figures" / "phase4_wp5_archival_ablation.png"
+    assert tracked_png.exists() and tracked_png.stat().st_size > 40_000
+    out_dir = tmp_path / "wp5_fig"
+    proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "figures" / "plot_wp5_archival_ablation.py"), "--fig-dir", str(out_dir)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    combined = proc.stdout + "\n" + proc.stderr
+    assert "No artists with labels" not in combined
+    regen_png = out_dir / "phase4_wp5_archival_ablation.png"
+    assert regen_png.exists() and regen_png.stat().st_size > 40_000

@@ -1,0 +1,9 @@
+mutation,case_id,mach,alpha_deg,cycles,CL,dCL_vs_M0,CD,res_final,description
+M0_cod1f_verbatim,S1,0.725,3.5,120,0.54312,+0.00000,0.02701,8.438e-04,Unmodified archived cod1.f (REAL*4)
+M1_cod1f_real8,S1,0.725,3.5,120,0.54293,-0.00019,0.02699,8.457e-04,Compile cod1.f in IEEE double precision (-fdefault-real-8)
+M2_cod1f_wake_std,S1,0.725,3.5,120,0.54163,-0.00149,0.02686,8.423e-04,"Remove eps<=3000 cap, wake 0.7/0.3 march, and F_wake2-only override"
+M3_cod1f_farf_1st,S1,0.725,3.5,120,0.54272,-0.00040,0.02700,8.470e-04,Replace 2-pt far-field extrapolation with 1st-order interior state
+M4_cod1f_ck030_notr,S1,0.725,3.5,120,0.54187,-0.00125,0.02693,8.737e-04,Set C_kleb=0.30 and disable forced x_tr=0.03 transition
+M5_cod1f_sigma05,S1,0.725,3.5,120,0.54396,+0.00084,0.02704,3.289e-04,Set Martinelli exponent sigma=0.50 (vs archive 0.67)
+M6_cod1f_wall_B1,S1,0.725,3.5,120,0.54858,+0.00546,0.02818,3.721e-03,Zero wall-cell 2nd diff E_0=0 at k=2 (Stencil B1 vs unzeroed ghost)
+M7_cod1f_half_diss,S1,0.725,3.5,120,0.55168,+0.00856,0.02744,5.636e-04,"Halve JST dissipation (zkap2=0.25, zkap4=1/64)"
