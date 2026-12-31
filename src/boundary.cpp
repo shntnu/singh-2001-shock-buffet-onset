@@ -93,16 +93,31 @@ void compute_riemann_state(double r_int, double u_int, double v_int, double p_in
 
     // Coordinate-free tangential velocity for exact mirror symmetry
     double utx, uty, s_b;
-    if (vn_b < 0.0) {
-        // Subsonic inflow: tangential velocity and entropy from reference state
-        utx = u_ref - vn_ref * nx;
-        uty = v_ref - vn_ref * ny;
-        s_b = p_ref / std::pow(r_ref, g);
+    if (!cfg.smooth_c1) {
+        if (vn_b < 0.0) {
+            // Subsonic inflow: tangential velocity and entropy from reference state
+            utx = u_ref - vn_ref * nx;
+            uty = v_ref - vn_ref * ny;
+            s_b = p_ref / std::pow(r_ref, g);
+        } else {
+            // Subsonic outflow: tangential velocity and entropy from interior
+            utx = u_int - vn_int * nx;
+            uty = v_int - vn_int * ny;
+            s_b = p_int / std::pow(r_int, g);
+        }
     } else {
-        // Subsonic outflow: tangential velocity and entropy from interior
-        utx = u_int - vn_int * nx;
-        uty = v_int - vn_int * ny;
-        s_b = p_int / std::pow(r_int, g);
+        const double z = std::clamp(vn_b / (1.0e-3 * a_inf), -60.0, 60.0);
+        const double w_out = 1.0 / (1.0 + std::exp(-z));
+        const double w_in = 1.0 - w_out;
+        const double utx_in = u_ref - vn_ref * nx;
+        const double uty_in = v_ref - vn_ref * ny;
+        const double s_in = p_ref / std::pow(r_ref, g);
+        const double utx_out = u_int - vn_int * nx;
+        const double uty_out = v_int - vn_int * ny;
+        const double s_out = p_int / std::pow(r_int, g);
+        utx = w_in * utx_in + w_out * utx_out;
+        uty = w_in * uty_in + w_out * uty_out;
+        s_b = w_in * s_in + w_out * s_out;
     }
 
     r_b = std::pow((a_b * a_b) / (g * s_b), 1.0 / gm1);

@@ -6,6 +6,7 @@
 #include "io.hpp"
 #include "multigrid.hpp"
 #include "smoother.hpp"
+#include "stability.hpp"
 #include "turbulence.hpp"
 
 #include <chrono>
@@ -152,10 +153,17 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
     double final_log_drop = 0.0;
     ForceResult last_forces;
 
+    const bool use_sfd = (cfg.sfd_chi > 0.0 && cfg.sfd_delta > 0.0);
+    Field4 W_bar;
+    if (use_sfd) {
+        W_bar.resize(mg.grids[0].ni, mg.grids[0].nj);
+        W_bar.copy_from(mg.levels[0].W);
+    }
+
     if (dual_time_mode) {
         LevelState& fst = mg.levels[0];
         const Grid& fg = mg.grids[0];
-        if (!cold_start || !fst.has_bdf_history) {
+        if (!cold_start || !fst.has_bdf_history || use_sfd) {
             fst.W_n.copy_from(fst.W);
             fst.W_nm1.copy_from(fst.W);
             fst.has_bdf_history = false;
@@ -178,7 +186,7 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
         for (int s = 1; s <= cfg.physical_steps; ++s) {
             const int phys_step = step_offset + s;
             const double t_star = t_offset + static_cast<double>(s) * cfg.dual_time_dt;
-            const bool use_bdf2 = fst.has_bdf_history;
+            const bool use_bdf2 = (!use_sfd) && fst.has_bdf_history;
             const int bdf_order = use_bdf2 ? 2 : 1;
             fst.bdf_coeff = use_bdf2 ? 1.5 : 1.0;
 
@@ -220,15 +228,53 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
                 }
             }
 
+            double sfd_diff_rms = 0.0;
+            double step_rate_rms = 0.0;
+            if (use_sfd) {
+                // Physical-time Encapsulated SFD over dt* = cfg.dual_time_dt:
+                // Stabilizes true physical Hopf modes (sigma +/- i*omega) directly in physical convective time!
+                const double inv_delta = 1.0 / cfg.sfd_delta;
+                const double alpha_f = cfg.sfd_chi + inv_delta;
+                const double one_minus_e = -std::expm1(-alpha_f * cfg.dual_time_dt);
+                const double c_w = (cfg.sfd_chi / alpha_f) * one_minus_e;
+                const double c_b = (inv_delta / alpha_f) * one_minus_e;
+
+                double sum_d2 = 0.0, sum_r2 = 0.0, tot_vol = 0.0;
+                #pragma omp parallel for schedule(static) reduction(+:sum_d2,sum_r2,tot_vol)
+                for (int j = 0; j < fg.nj; ++j) {
+                    for (int i = 0; i < fg.ni; ++i) {
+                        const double vol = fg.vol(i, j);
+                        tot_vol += 4.0 * vol;
+                        for (int k = 0; k < 4; ++k) {
+                            const double wt = fst.W(k, i, j);
+                            const double wn_old = fst.W_n(k, i, j);
+                            const double wb = W_bar(k, i, j);
+                            const double diff = wt - wb;
+                            fst.W(k, i, j) = wt - c_w * diff;
+                            W_bar(k, i, j) = wb + c_b * diff;
+                            const double d_new = fst.W(k, i, j) - W_bar(k, i, j);
+                            const double r_step = (wt - wn_old) / cfg.dual_time_dt;
+                            sum_d2 += vol * d_new * d_new;
+                            sum_r2 += vol * r_step * r_step;
+                        }
+                    }
+                }
+                sfd_diff_rms = std::sqrt(sum_d2 / std::max(tot_vol, 1e-30));
+                step_rate_rms = std::sqrt(sum_r2 / std::max(tot_vol, 1e-30));
+                update_thermodynamics_interior(fg, cfg, fst);
+                double cl_v = cfg.farfield_vortex ? compute_forces(fg, cfg, fst).CL : 0.0;
+                apply_boundary_conditions(fg, cfg, fst, cl_v);
+            }
+
             const double inner_drop = (inner_res0 > 1e-30)
                 ? std::log10(std::max(inner_res_end, 1e-30) / inner_res0)
                 : 0.0;
             final_log_drop = inner_drop;
 
-            // Advance BDF2 physical states
+            // Advance BDF physical states
             fst.W_nm1.copy_from(fst.W_n);
             fst.W_n.copy_from(fst.W);
-            fst.has_bdf_history = true;
+            fst.has_bdf_history = !use_sfd;
             fst.bdf_step_offset = phys_step;
             fst.bdf_t_star = t_star;
 
@@ -269,11 +315,23 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
                           << " dLogR=" << std::setprecision(3) << std::setw(7) << inner_drop
                           << " CL=" << std::setprecision(6) << std::setw(10) << last_forces.CL
                           << " CD=" << std::setprecision(6) << std::setw(9) << last_forces.CD;
+                if (use_sfd) {
+                    std::cout << " |W-Wb|=" << std::scientific << std::setprecision(2) << sfd_diff_rms
+                              << " |dW/dt|=" << step_rate_rms << std::fixed;
+                }
                 if (!probes.empty()) {
                     std::cout << " p*(" << std::setprecision(3) << cfg.probes_x[0] << ")="
                               << std::setprecision(5) << probes[0];
                 }
                 std::cout << "\n";
+            }
+
+            if (use_sfd && cfg.res_tol > 0.0 && s >= 10
+                && sfd_diff_rms <= cfg.res_tol && step_rate_rms <= cfg.res_tol) {
+                std::cout << "Physical-SFD converged at step " << s
+                          << " (|W-Wb|=" << std::scientific << sfd_diff_rms
+                          << ", |dW/dt|=" << step_rate_rms << ")\n";
+                break;
             }
         }
 
@@ -281,6 +339,7 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
             mg.levels[l].bdf_coeff = 0.0;
         }
     } else {
+
         for (int cyc = 1; cyc <= cfg.max_cycles; ++cyc) {
             double cl_v = 0.0;
             if (cfg.farfield_vortex) {
@@ -288,7 +347,46 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
                 cl_v = f_pre.CL;
             }
 
+            const double wu_before = mg.total_wu;
             auto res = mg.cycle(0, cl_v, true);
+            const double dtau_wu = std::max(mg.total_wu - wu_before, 1e-12);
+
+            double sfd_diff_rms = 0.0;
+            if (use_sfd) {
+                // Exact 2x2 matrix-exponential Encapsulated SFD filter (Jordi, Cotter & Sherwin 2014):
+                // Zero splitting error: fixed point satisfies W_bar* = W* and R(W*) = 0 for all dtau > 0.
+                const Grid& fg = mg.grids[0];
+                Field4& W = mg.levels[0].W;
+                const double inv_delta = 1.0 / cfg.sfd_delta;
+                const double alpha_f = cfg.sfd_chi + inv_delta;
+                const double one_minus_e = -std::expm1(-alpha_f * dtau_wu);
+                const double c_w = (cfg.sfd_chi / alpha_f) * one_minus_e;
+                const double c_b = (inv_delta / alpha_f) * one_minus_e;
+
+                double sum_d2 = 0.0;
+                const long long n_dof = 4LL * fg.ni * fg.nj;
+                #pragma omp parallel for schedule(static) reduction(+:sum_d2)
+                for (int j = 0; j < fg.nj; ++j) {
+                    for (int i = 0; i < fg.ni; ++i) {
+                        for (int k = 0; k < 4; ++k) {
+                            const double wt = W(k, i, j);
+                            const double wb = W_bar(k, i, j);
+                            const double diff = wt - wb;
+                            W(k, i, j) = wt - c_w * diff;
+                            W_bar(k, i, j) = wb + c_b * diff;
+                            const double d_new = W(k, i, j) - W_bar(k, i, j);
+                            sum_d2 += d_new * d_new;
+                        }
+                    }
+                }
+                sfd_diff_rms = std::sqrt(sum_d2 / std::max<long long>(n_dof, 1));
+                update_thermodynamics_interior(fg, cfg, mg.levels[0]);
+                if (cfg.farfield_vortex) {
+                    cl_v = compute_forces(fg, cfg, mg.levels[0]).CL;
+                }
+                apply_boundary_conditions(fg, cfg, mg.levels[0], cl_v);
+            }
+
             const double res_mon = (res[0] > 1e-12 || res0 > 0.0) ? res[0] : std::max({res[0], res[1], res[2], res[3]});
             if (res0 < 0.0 && res_mon > 1e-12) {
                 res0 = res_mon;
@@ -330,6 +428,10 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
                           << " CL=" << std::setprecision(6) << std::setw(10) << last_forces.CL
                           << " CD=" << std::setprecision(6) << std::setw(9) << last_forces.CD
                           << " (CDp=" << last_forces.CDp << ", CDv=" << last_forces.CDv << ")";
+                if (use_sfd) {
+                    std::cout << " |W-Wb|=" << std::scientific << std::setprecision(2) << sfd_diff_rms
+                              << std::fixed;
+                }
                 if (!probes.empty()) {
                     std::cout << " p*(" << std::setprecision(3) << cfg.probes_x[0] << ")="
                               << std::setprecision(5) << probes[0];
@@ -337,7 +439,8 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
                 std::cout << "\n";
             }
 
-            if (cfg.res_tol > 0.0 && cyc >= 3 && res0 > 0.0 && rel_res <= cfg.res_tol) {
+            const bool sfd_converged = (!use_sfd) || (sfd_diff_rms <= std::max(10.0 * cfg.res_tol * denom, 1e-13));
+            if (cfg.res_tol > 0.0 && cyc >= 3 && res0 > 0.0 && rel_res <= cfg.res_tol && sfd_converged) {
                 std::cout << "Converged at cycle " << cyc << " (rel res=" << std::scientific << rel_res << ")\n";
                 break;
             }
@@ -347,10 +450,16 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
         }
     }
 
+    // Optional Newton-FGMRES (JFNK) equilibrium polishing of steady/unstable base flow R(W*) = 0
+    if ((!dual_time_mode || use_sfd) && cfg.jfnk_iters > 0) {
+        run_jfnk_polishing(mg, cfg, out_dir_str);
+    }
+
     // Final post-processing outputs
     if (cfg.viscous) {
         compute_viscous_flux(mg.grids[0], cfg, mg.levels[0]);
     }
+    last_forces = compute_forces(mg.grids[0], cfg, mg.levels[0]);
     write_surface_csv((out_dir / "surface.csv").string(), mg.grids[0], cfg, mg.levels[0]);
 
     std::string sav_path = cfg.save_restart.empty() ? (out_dir / "restart.sav").string() : cfg.save_restart;
@@ -379,6 +488,15 @@ void run_single_case(const Config& cfg, MultigridSolver& mg,
               << " | rel_clips_fine=" << rel_clips_fine
               << " rel_clips_coarse=" << rel_clips_coarse
               << " rel_clips_prolong=" << rel_clips_prolong << "\n";
+
+    // Optional post-equilibrium linear / discrete stability diagnostic modes
+    if (cfg.mode == "eps_audit") {
+        run_epsilon_invariance_audit(mg, cfg, out_dir_str);
+    } else if (cfg.mode == "stability") {
+        run_physical_stability_analysis(mg, cfg, out_dir_str);
+    } else if (cfg.mode == "dm_multipliers") {
+        run_discrete_multiplier_analysis(mg, cfg, out_dir_str);
+    }
 }
 
 } // namespace
@@ -387,6 +505,11 @@ int main(int argc, char** argv) {
     try {
         Config cfg;
         parse_cli_args(argc, argv, cfg);
+
+        if (cfg.mode == "canonical_test") {
+            return run_canonical_hopf_verification(cfg.out_dir);
+        }
+
         if (cfg.grid_file.empty()) {
             throw std::runtime_error("Must specify --grid <path> or grid_file in config");
         }

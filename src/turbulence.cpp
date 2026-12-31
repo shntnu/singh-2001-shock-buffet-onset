@@ -35,11 +35,405 @@ inline void refine_peak_quadratic(const double* y, const double* F, int p, int n
     }
 }
 
+inline double sig_smooth(double z) {
+    const double zc = std::clamp(z, -60.0, 60.0);
+    return 1.0 / (1.0 + std::exp(-zc));
+}
+
+inline double sabs_om(double x, double delta) {
+    return std::sqrt(x * x + delta * delta) - delta;
+}
+
+inline double smin_tie(double a, double b, double tau) {
+    const double d = a - b;
+    return 0.5 * (a + b - std::sqrt(d * d + tau * tau) + tau);
+}
+
+inline double spos_val(double x, double tau) {
+    return 0.5 * (x + std::sqrt(x * x + tau * tau));
+}
+
+// Smooth C^infty Boltzmann soft-argmax expectation using L4 temperature scale
+// (exponent shift m cancels algebraically between numerator and denominator).
+inline double boltzmann_max(const double* a, const double* w, int n, double beta_temp, double floor_scale) {
+    double sum4 = 0.0;
+    double wsum_raw = 0.0;
+    double m = -1e300;
+    for (int j = 0; j < n; ++j) {
+        if (w[j] <= 0.0) continue;
+        const double aj = a[j];
+        const double a2 = aj * aj;
+        sum4 += w[j] * a2 * a2;
+        wsum_raw += w[j];
+        m = std::max(m, aj);
+    }
+    if (wsum_raw <= 1e-30) return 0.0;
+    const double scale = std::pow(sum4 / std::max(wsum_raw, 1.0) + std::pow(floor_scale, 4), 0.25);
+    const double T = std::max(beta_temp * scale, 1e-14);
+    double num = 0.0, den = 0.0;
+    for (int j = 0; j < n; ++j) {
+        if (w[j] <= 0.0) continue;
+        const double ej = w[j] * std::exp(std::clamp((a[j] - m) / T, -80.0, 0.0));
+        num += ej * a[j];
+        den += ej;
+    }
+    return (den > 1e-300) ? (num / den) : 0.0;
+}
+
+void compute_baldwin_lomax_smooth_c1(const Grid& g, const Config& cfg, LevelState& st) {
+    const int ni = g.ni;
+    const int nj = g.nj;
+    const double Re = cfg.reynolds;
+    const double kappa = cfg.bl_kappa;
+    const double Aplus = cfg.bl_aplus;
+    const double K_clauser = cfg.bl_K;
+    const double Ccp = cfg.bl_ccp;
+    const double Ckleb = cfg.bl_ckleb;
+    const double Cwk = cfg.bl_cwk;
+    const double Cmutm = cfg.bl_cmutm;
+    const double fds = cfg.bl_fds;
+    const double y_cut = cfg.bl_y_cut;
+    const double beta_T = std::max(cfg.smooth_bl_temp, 1.0e-3);
+
+    const bool use_tau_max = (cfg.bl_tau_mode == "tau_max");
+    const bool use_ds = (cfg.bl_fmax_mode == "degani_schiff");
+    const bool tr_natural = (cfg.bl_transition == "bl_natural");
+    const bool tr_forced = (cfg.bl_transition == "forced");
+    const bool wake_min_vel = (cfg.bl_wake_y_mode == "min_vel");
+
+    compute_vorticity(g, cfg, st);
+
+    // 1. Airfoil / solid-wall stations
+    #pragma omp parallel for schedule(static)
+    for (int i = 0; i < ni; ++i) {
+        if (!g.is_wall_cell(i)) {
+            if (g.is_sym_cell(i)) {
+                for (int j = 0; j < nj; ++j) st.mu_t(i, j) = 0.0;
+            }
+            continue;
+        }
+
+        double tr_weight = 1.0;
+        if (tr_forced) {
+            const double xw = 0.5 * (g.xn(i, 0) + g.xn(i + 1, 0));
+            const double dx_ramp = 0.015;
+            if (xw <= cfg.bl_x_tr) {
+                tr_weight = 0.0;
+            } else if (xw < cfg.bl_x_tr + dx_ramp) {
+                const double t = (xw - cfg.bl_x_tr) / dx_ramp;
+                tr_weight = t * t * (3.0 - 2.0 * t);
+            }
+            if (tr_weight <= 0.0) {
+                for (int j = 0; j < nj; ++j) st.mu_t(i, j) = 0.0;
+                continue;
+            }
+        }
+
+        // Smooth wall-normal search mask chi_ray[j] (y <= y_cut and shock-vorticity survival)
+        std::vector<double> chi_ray(nj), mu_om_arr(nj), U_arr(nj);
+        double surv_shk = 1.0;
+        for (int j = 0; j < nj; ++j) {
+            const double y = g.wall_dist(i, j);
+            const double w_cut = sig_smooth((y_cut - y) / (0.02 * y_cut + 1e-12));
+            if (use_ds && j >= 2) {
+                const double p_shk = sig_smooth((y - 0.02) / 0.003)
+                                   * sig_smooth((st.nu_xi(i, j) - 0.05) / 0.008);
+                surv_shk *= (1.0 - p_shk);
+            }
+            chi_ray[j] = w_cut * surv_shk;
+            mu_om_arr[j] = st.mu_l(i, j) * st.vort(i, j);
+            const double r = st.W(0, i, j);
+            const double u = st.W(1, i, j) / r;
+            const double v = st.W(2, i, j) / r;
+            U_arr[j] = std::sqrt(u * u + v * v + 1e-12) - 1e-6;
+        }
+
+        const double rho_w = st.W(0, i, 0);
+        const double mu_w = st.mu_l(i, 0);
+        double mu_omega_ref = 0.0;
+        if (use_tau_max) {
+            mu_omega_ref = boltzmann_max(mu_om_arr.data(), chi_ray.data(), nj, beta_T, 1e-6);
+        } else {
+            const double u0 = st.W(1, i, 0) / rho_w;
+            const double v0 = st.W(2, i, 0) / rho_w;
+            const double om_w = (std::sqrt(u0 * u0 + v0 * v0 + 1e-12) - 1e-6) / g.h_wall[i];
+            mu_omega_ref = mu_w * om_w;
+        }
+        mu_omega_ref = spos_val(mu_omega_ref - 1e-12, 1e-12) + 1e-12;
+
+        const double yplus_coeff = std::sqrt(Re * rho_w * mu_omega_ref) / mu_w;
+        const double U_max = boltzmann_max(U_arr.data(), chi_ray.data(), nj, beta_T, 1e-4);
+
+        std::vector<double> y_arr(nj), yp_arr(nj), F_arr(nj), mut_in(nj), chi_peak(nj, 0.0);
+        for (int j = 0; j < nj; ++j) {
+            const double y = g.wall_dist(i, j);
+            const double yp = y * yplus_coeff;
+            const double D = 1.0 - std::exp(-yp / Aplus);
+            const double ell = kappa * y * D;
+            const double rho = st.W(0, i, j);
+            const double om = st.vort(i, j);
+
+            y_arr[j] = y;
+            yp_arr[j] = yp;
+            F_arr[j] = y * om * D;
+            mut_in[j] = Re * rho * ell * ell * om;
+        }
+
+        // Smooth Degani-Schiff first-peak survival mask over j = 1..nj-1
+        double surv_ds = 1.0;
+        const double f_min_outer = 0.05 * spos_val(U_max - 0.1, 0.01) + 0.005;
+        for (int j = 1; j < nj; ++j) {
+            if (use_ds && j >= 2) {
+                // Smooth running peak over [1..j-1]
+                double sum4 = 0.0, wsum = 0.0, m_run = -1e300;
+                for (int m = 1; m < j; ++m) {
+                    const double wm = chi_peak[m];
+                    if (wm <= 0.0) continue;
+                    const double fm2 = F_arr[m] * F_arr[m];
+                    sum4 += wm * fm2 * fm2;
+                    wsum += wm;
+                    m_run = std::max(m_run, F_arr[m]);
+                }
+                if (wsum > 1e-30) {
+                    const double sc = std::pow(sum4 / std::max(wsum, 1.0) + 1e-32, 0.25);
+                    const double T_run = std::max(beta_T * sc, 1e-14);
+                    double nf = 0.0, ny = 0.0, nyp = 0.0, df = 0.0;
+                    for (int m = 1; m < j; ++m) {
+                        if (chi_peak[m] <= 0.0) continue;
+                        const double em = chi_peak[m] * std::exp(std::clamp((F_arr[m] - m_run) / T_run, -80.0, 0.0));
+                        nf += em * F_arr[m];
+                        ny += em * y_arr[m];
+                        nyp += em * yp_arr[m];
+                        df += em;
+                    }
+                    if (df > 1e-300) {
+                        const double F_prev = nf / df;
+                        const double y_prev = ny / df;
+                        const double yp_prev = nyp / df;
+                        const double p_drop = sig_smooth((yp_prev - 50.0) / 10.0)
+                                            * sig_smooth((y_prev - 5.0e-4) / 1.0e-4)
+                                            * sig_smooth((F_prev - f_min_outer) / (0.15 * f_min_outer + 1e-6))
+                                            * sig_smooth((fds * F_prev - F_arr[j]) / (0.025 * F_prev + 1e-6));
+                        surv_ds *= (1.0 - p_drop);
+                    }
+                }
+            }
+            chi_peak[j] = chi_ray[j] * surv_ds;
+        }
+
+        // Boltzmann peak localization for (y_max, F_max)
+        double sum4_F = 0.0, wsum_F = 0.0, m_F = -1e300;
+        for (int j = 1; j < nj; ++j) {
+            if (chi_peak[j] <= 0.0) continue;
+            const double f2 = F_arr[j] * F_arr[j];
+            sum4_F += chi_peak[j] * f2 * f2;
+            wsum_F += chi_peak[j];
+            m_F = std::max(m_F, F_arr[j]);
+        }
+        double y_max = 1e-6, F_max = 0.0;
+        if (wsum_F > 1e-30) {
+            const double sc_F = std::pow(sum4_F / std::max(wsum_F, 1.0) + 1e-32, 0.25);
+            const double T_F = std::max(beta_T * sc_F, 1e-14);
+            double ny = 0.0, nf = 0.0, df = 0.0;
+            for (int j = 1; j < nj; ++j) {
+                if (chi_peak[j] <= 0.0) continue;
+                const double ej = chi_peak[j] * std::exp(std::clamp((F_arr[j] - m_F) / T_F, -80.0, 0.0));
+                ny += ej * y_arr[j];
+                nf += ej * F_arr[j];
+                df += ej;
+            }
+            if (df > 1e-300) {
+                y_max = std::max(ny / df, 1e-12);
+                F_max = std::max(nf / df, 0.0);
+            }
+        }
+
+        const double fw1 = y_max * F_max;
+        const double fw2 = Cwk * y_max * (U_max * U_max) / (F_max + 1e-12);
+        const double F_wake = smin_tie(fw1, fw2, 1.0e-4 * (fw1 + 1e-8));
+
+        // Smooth latched inner-to-outer crossover
+        double surv_in = 1.0;
+        std::vector<double> mut_col(nj, 0.0), ones_col(nj, 1.0);
+        for (int j = 0; j < nj; ++j) {
+            const double rho = st.W(0, i, j);
+            const double ratio = Ckleb * y_arr[j] / y_max;
+            const double r2 = ratio * ratio;
+            const double F_kleb = 1.0 / (1.0 + 5.5 * r2 * r2 * r2);
+            const double mut_out = Re * K_clauser * Ccp * rho * F_wake * F_kleb;
+
+            const double p_cross = sig_smooth((mut_in[j] - mut_out) / (0.03 * (mut_out + 1e-4)));
+            surv_in *= (1.0 - p_cross);
+            const double mt = (surv_in * mut_in[j] + (1.0 - surv_in) * mut_out) * tr_weight;
+            mut_col[j] = mt;
+        }
+
+        double nat_weight = 1.0;
+        if (tr_natural) {
+            const double max_mut = boltzmann_max(mut_col.data(), ones_col.data(), nj, beta_T, 1e-2);
+            nat_weight = sig_smooth((max_mut - Cmutm) / (0.05 * Cmutm + 1e-6));
+        }
+        for (int j = 0; j < nj; ++j) {
+            st.mu_t(i, j) = nat_weight * mut_col[j];
+        }
+    }
+
+    // 2. Wake stations (C-grid only)
+    if (g.type == GridType::CGrid) {
+        const int i_te_lo_wall = g.i_te_lo;
+        const int i_te_up_wall = g.i_te_up - 1;
+
+        #pragma omp parallel for schedule(static)
+        for (int iw = 0; iw < g.n_wake; ++iw) {
+            const int i_lo = g.i_te_lo - 1 - iw;
+            const int i_up = g.i_te_up + iw;
+
+            const int n_half = nj;
+            const int n_tot = 2 * n_half;
+            std::vector<double> s_prof(n_tot), U_prof(n_tot), om_prof(n_tot), w_core(n_tot);
+
+            for (int j = 0; j < n_half; ++j) {
+                int kl = n_half - 1 - j;
+                double rL = st.W(0, i_lo, j);
+                double uL = st.W(1, i_lo, j) / rL;
+                double vL = st.W(2, i_lo, j) / rL;
+                double dL = g.wall_dist(i_lo, j);
+                s_prof[kl] = -dL;
+                U_prof[kl] = std::sqrt(uL * uL + vL * vL + 1e-12) - 1e-6;
+                om_prof[kl] = st.vort(i_lo, j);
+                w_core[kl] = sig_smooth((y_cut - dL) / (0.02 * y_cut + 1e-12));
+
+                int ku = n_half + j;
+                double rU = st.W(0, i_up, j);
+                double uU = st.W(1, i_up, j) / rU;
+                double vU = st.W(2, i_up, j) / rU;
+                double dU = g.wall_dist(i_up, j);
+                s_prof[ku] = +dU;
+                U_prof[ku] = std::sqrt(uU * uU + vU * vU + 1e-12) - 1e-6;
+                om_prof[ku] = st.vort(i_up, j);
+                w_core[ku] = sig_smooth((y_cut - dU) / (0.02 * y_cut + 1e-12));
+            }
+
+            // Smooth wake centerline s0 and U_min (strictly s0 == 0.0 when symmetric!)
+            double s0 = 0.0;
+            double U_min = 0.5 * (U_prof[n_half - 1] + U_prof[n_half]);
+            if (wake_min_vel) {
+                double sum4 = 0.0, wsum = 0.0, u_min_shift = 1e300;
+                for (int k = 0; k < n_tot; ++k) {
+                    const double u2 = U_prof[k] * U_prof[k];
+                    sum4 += w_core[k] * u2 * u2;
+                    wsum += w_core[k];
+                    u_min_shift = std::min(u_min_shift, U_prof[k]);
+                }
+                const double sc = std::pow(sum4 / std::max(wsum, 1.0) + 1e-24, 0.25);
+                const double T_min = std::max(beta_T * sc, 1e-14);
+                double ns = 0.0, nu = 0.0, du = 0.0;
+                for (int k = 0; k < n_tot; ++k) {
+                    const double ek = w_core[k] * std::exp(std::clamp(-(U_prof[k] - u_min_shift) / T_min, -80.0, 0.0));
+                    ns += ek * s_prof[k];
+                    nu += ek * U_prof[k];
+                    du += ek;
+                }
+                if (du > 1e-300) {
+                    s0 = ns / du;
+                    U_min = nu / du;
+                }
+            }
+
+            const double tau_s = 2.0e-5;
+            auto eval_half_wake_smooth = [&](bool upper_half, double& F_wake_out, double& y_max_out) {
+                std::vector<double> w_side(n_tot), y_side(n_tot), F_side(n_tot);
+                for (int k = 0; k < n_tot; ++k) {
+                    const double ds = upper_half ? (s_prof[k] - s0) : (s0 - s_prof[k]);
+                    const double m_half = sig_smooth(ds / tau_s);
+                    w_side[k] = w_core[k] * m_half;
+                    y_side[k] = spos_val(ds, tau_s);
+                    F_side[k] = y_side[k] * om_prof[k];
+                }
+                const double U_max_side = boltzmann_max(U_prof.data(), w_side.data(), n_tot, beta_T, 1e-4);
+
+                double sum4 = 0.0, wsum = 0.0, m_F = -1e300;
+                for (int k = 0; k < n_tot; ++k) {
+                    if (w_side[k] <= 0.0) continue;
+                    const double f2 = F_side[k] * F_side[k];
+                    sum4 += w_side[k] * f2 * f2;
+                    wsum += w_side[k];
+                    m_F = std::max(m_F, F_side[k]);
+                }
+                double ym = 1e-4, Fm = 0.0;
+                if (wsum > 1e-30) {
+                    const double sc = std::pow(sum4 / std::max(wsum, 1.0) + 1e-32, 0.25);
+                    const double T_F = std::max(beta_T * sc, 1e-14);
+                    double ny = 0.0, nf = 0.0, df = 0.0;
+                    for (int k = 0; k < n_tot; ++k) {
+                        if (w_side[k] <= 0.0) continue;
+                        const double ek = w_side[k] * std::exp(std::clamp((F_side[k] - m_F) / T_F, -80.0, 0.0));
+                        ny += ek * y_side[k];
+                        nf += ek * F_side[k];
+                        df += ek;
+                    }
+                    if (df > 1e-300) {
+                        ym = std::max(ny / df, 1e-12);
+                        Fm = std::max(nf / df, 0.0);
+                    }
+                }
+                const double U_dif = spos_val(U_max_side - U_min, 1e-4);
+                const double fw1 = ym * Fm;
+                const double fw2 = Cwk * ym * (U_dif * U_dif) / (Fm + 1e-12);
+                F_wake_out = smin_tie(fw1, fw2, 1.0e-4 * (fw1 + 1e-8));
+                y_max_out = ym;
+            };
+
+            double Fw_up = 0.0, ym_up = 1.0;
+            double Fw_lo = 0.0, ym_lo = 1.0;
+            eval_half_wake_smooth(true, Fw_up, ym_up);
+            eval_half_wake_smooth(false, Fw_lo, ym_lo);
+
+            const double xw_wake = 0.5 * (g.xn(i_up, 0) + g.xn(i_up + 1, 0));
+            const double relax_fac = (cfg.bl_wake_relax > 1e-12)
+                                   ? (1.0 - std::exp(-spos_val(xw_wake - 1.0, 1e-5) / cfg.bl_wake_relax))
+                                   : 1.0;
+
+            for (int j = 0; j < nj; ++j) {
+                {
+                    const double s = +g.wall_dist(i_up, j);
+                    const double m_up = sig_smooth((s - s0) / tau_s);
+                    const double y = sabs_om(s - s0, tau_s) + 0.5 * tau_s;
+                    const double Fw = m_up * Fw_up + (1.0 - m_up) * Fw_lo;
+                    const double ym = m_up * ym_up + (1.0 - m_up) * ym_lo;
+                    const double ratio = Ckleb * y / ym;
+                    const double r2 = ratio * ratio;
+                    const double F_kleb = 1.0 / (1.0 + 5.5 * r2 * r2 * r2);
+                    const double mt_eq = Re * K_clauser * Ccp * st.W(0, i_up, j) * Fw * F_kleb;
+                    const double mt_te = st.mu_t(i_te_up_wall, j);
+                    st.mu_t(i_up, j) = spos_val(mt_te + (mt_eq - mt_te) * relax_fac, 1e-8);
+                }
+                {
+                    const double s = -g.wall_dist(i_lo, j);
+                    const double m_up = sig_smooth((s - s0) / tau_s);
+                    const double y = sabs_om(s - s0, tau_s) + 0.5 * tau_s;
+                    const double Fw = m_up * Fw_up + (1.0 - m_up) * Fw_lo;
+                    const double ym = m_up * ym_up + (1.0 - m_up) * ym_lo;
+                    const double ratio = Ckleb * y / ym;
+                    const double r2 = ratio * ratio;
+                    const double F_kleb = 1.0 / (1.0 + 5.5 * r2 * r2 * r2);
+                    const double mt_eq = Re * K_clauser * Ccp * st.W(0, i_lo, j) * Fw * F_kleb;
+                    const double mt_te = st.mu_t(i_te_lo_wall, j);
+                    st.mu_t(i_lo, j) = spos_val(mt_te + (mt_eq - mt_te) * relax_fac, 1e-8);
+                }
+            }
+        }
+    }
+
+    sync_ghost_mu_t(g, st);
+}
+
 } // namespace
 
 void compute_vorticity(const Grid& g, const Config& cfg, LevelState& st) {
     const int ni = g.ni;
     const int nj = g.nj;
+    const bool sc1 = cfg.smooth_c1;
 
     auto cell_u = [&](int i, int j) { return st.W(1, i, j) / st.W(0, i, j); };
     auto cell_v = [&](int i, int j) { return st.W(2, i, j) / st.W(0, i, j); };
@@ -104,7 +498,8 @@ void compute_vorticity(const Grid& g, const Config& cfg, LevelState& st) {
             const double dudy = (uR * g.sxi_y[fR] - uL * g.sxi_y[fL]
                                + uT * g.seta_y[fT] - uB * g.seta_y[fB]) * inv_vol;
 
-            st.vort(i, j) = std::abs(dvdx - dudy);
+            const double raw_om = dvdx - dudy;
+            st.vort(i, j) = sc1 ? sabs_om(raw_om, 1.0e-4) : std::abs(raw_om);
         }
     }
 }
@@ -112,6 +507,10 @@ void compute_vorticity(const Grid& g, const Config& cfg, LevelState& st) {
 void compute_baldwin_lomax(const Grid& g, const Config& cfg, LevelState& st) {
     if (!cfg.viscous || !cfg.turbulent) {
         st.mu_t.fill(0.0);
+        return;
+    }
+    if (cfg.smooth_c1) {
+        compute_baldwin_lomax_smooth_c1(g, cfg, st);
         return;
     }
 

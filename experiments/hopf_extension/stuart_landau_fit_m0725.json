@@ -1,0 +1,9 @@
+{
+  "n_fit_points": 5,
+  "alpha_c_SL_deg": 4.762332714042144,
+  "amplitude_sq_slope_per_deg": 0.04580534428614568,
+  "amplitude_R2": 0.9216915673576896,
+  "omega_c_extrapolated": 0.25756027285603234,
+  "domega_dalpha_per_deg": 0.13570639796784506,
+  "bifurcation_class": "supercritical_hopf"
+}

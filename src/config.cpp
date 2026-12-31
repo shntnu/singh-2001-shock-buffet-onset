@@ -129,6 +129,24 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "snapshot_every") cfg.snapshot_every = std::stoi(val);
     else if (key == "probes_x") cfg.probes_x = parse_double_list(val);
     else if (key == "alpha_sweep") cfg.alpha_sweep = parse_double_list(val);
+    else if (key == "mode") cfg.mode = val;
+    else if (key == "smooth_c1") cfg.smooth_c1 = parse_bool(val);
+    else if (key == "smooth_bl_temp") cfg.smooth_bl_temp = std::stod(val);
+    else if (key == "sfd_chi") cfg.sfd_chi = std::stod(val);
+    else if (key == "sfd_delta") cfg.sfd_delta = std::stod(val);
+    else if (key == "jfnk_iters") cfg.jfnk_iters = std::max(0, std::stoi(val));
+    else if (key == "jfnk_tol") cfg.jfnk_tol = std::stod(val);
+    else if (key == "lin_bl_mode") cfg.lin_bl_mode = val;
+    else if (key == "fd_eps") cfg.fd_eps = std::stod(val);
+    else if (key == "krylov_dim") cfg.krylov_dim = std::max(4, std::stoi(val));
+    else if (key == "resolvent_dt") cfg.resolvent_dt = std::stod(val);
+    else if (key == "resolvent_steps") cfg.resolvent_steps = std::max(1, std::stoi(val));
+    else if (key == "fgmres_iters") cfg.fgmres_iters = std::max(1, std::stoi(val));
+    else if (key == "fgmres_tol") cfg.fgmres_tol = std::stod(val);
+    else if (key == "prec_cycles") cfg.prec_cycles = std::max(1, std::stoi(val));
+    else if (key == "shift_sigma") cfg.shift_sigma = std::stod(val);
+    else if (key == "shift_omega") cfg.shift_omega = std::stod(val);
+    else if (key == "polish_iters") cfg.polish_iters = std::max(0, std::stoi(val));
     else {
         throw std::runtime_error("Unknown config key: " + key);
     }

@@ -12,19 +12,22 @@ DEFAULT_GRID_NAME := cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x
 P2_GRID := build/phase2_grids/$(DEFAULT_GRID_NAME)
 P3_GRID := build/phase3_grids/$(DEFAULT_GRID_NAME)
 
-.PHONY: help build build-cpp build-nal grids verify test figures run-cfg \
-        quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
-        campaign-phase2 campaign-phase3 campaign-phase4 reproduce-all clean
+.PHONY: help build build-cpp build-nal grids verify test figures hopf-figures hopf-formal \
+        run-cfg quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
+        campaign-phase2 campaign-phase3 campaign-phase4 campaign-hopf-stage2 campaign-hopf-stage3 \
+        reproduce-all clean
 
 help:
-	@echo "Singh (2001) Shock-Buffet Reproduction — Single-Command Targets (4-vCPU VM timings):"
+	@echo "Singh (2001) Shock-Buffet Reproduction & Hopf Extension — Single-Command Targets:"
 	@echo ""
 	@echo "  Fast Setup, Verification & Plotting:"
 	@echo "    make build               Build C++20 solver (build/singh_ns) + NAL F77 if gfortran present (~4s)"
 	@echo "    make build-nal           Ensure gfortran & compile verbatim NAL F77 solver (build/nal/nsmg) (~3s)"
 	@echo "    make grids               Generate default 321x65 NACA 0012 C-grids for all .cfg files (~1s)"
-	@echo "    make verify              Build solver & run all 41 pytest verification gates (~80s) [alias: make test]"
-	@echo "    make figures             Regenerate all 18 PNGs from tracked data caches (~20s; override FIG_DIR=...)"
+	@echo "    make verify              Build solver & run all pytest verification gates (~100s) [alias: make test]"
+	@echo "    make figures             Regenerate all 26 PNGs (18 baseline + 8 Hopf) from tracked data caches (~25s)"
+	@echo "    make hopf-figures        Regenerate the 8 Stage 2-3 Hopf extension PNGs (~6s)"
+	@echo "    make hopf-formal         Verify Lean 4 formal dynamical-systems proofs in formal/ (lake build)"
 	@echo ""
 	@echo "  Quick CFD Runs:"
 	@echo "    make run-cfg CFG=<path> [ARGS='...']  Build + stage grids + run any .cfg (default: S1 M=0.725, a=3.5)"
@@ -37,7 +40,9 @@ help:
 	@echo "    make campaign-phase2     Full Phase 2 validation + 99-run OFAT sensitivity matrix"
 	@echo "    make campaign-phase3     Full Phase 3 118-run mechanism audit + multi-Mach + 56-run operator study"
 	@echo "    make campaign-phase4     Full Phase 4 WP2-WP5 audits (R_far, hysteresis, 641x129, BDF2 URANS, ablation)"
-	@echo "    make reproduce-all       Execute all C++ & NAL F77 campaigns, regenerate 18 figures, and run verify"
+	@echo "    make campaign-hopf-stage2  Full Stage 2 NACA 0012 Hopf eigenvalue tracking, c7.inp two-regime & SL fit"
+	@echo "    make campaign-hopf-stage3  Full Stage 3 NACA 0012 envelope + thickness + biconvex + RAE 2822 sweeps"
+	@echo "    make reproduce-all       Execute all C++ & NAL F77 campaigns, regenerate figures, and run verify"
 	@echo "    make clean               Remove gitignored build/ directory"
 
 build-cpp:
@@ -74,6 +79,12 @@ verify: build-cpp
 
 test: verify
 
+hopf-figures:
+	uv run python figures/plot_hopf_extension.py --fig-dir $(FIG_DIR)
+
+hopf-formal:
+	cd formal && "$${HOME}/.elan/bin/lake" build
+
 figures:
 	uv run python figures/plot_phase2_validation.py --fig-dir $(FIG_DIR)
 	uv run python figures/plot_phase3_singh_figures.py --fig-dir $(FIG_DIR)
@@ -81,6 +92,7 @@ figures:
 	uv run python figures/plot_phase4_synthesis.py --fig-dir $(FIG_DIR)
 	uv run python figures/plot_wp5_archival_ablation.py --fig-dir $(FIG_DIR)
 	uv run python figures/plot_nal_reference.py --fig-dir $(FIG_DIR)
+	uv run python figures/plot_hopf_extension.py --fig-dir $(FIG_DIR)
 
 run-cfg: build-cpp grids
 	OMP_NUM_THREADS=$(OMP_THREADS) ./build/singh_ns --config $(CFG) $(ARGS)
@@ -112,7 +124,13 @@ campaign-phase4: build-nal build-cpp
 	uv run python experiments/phase3_buffet/run_wp4_urans_and_finegrid.py --stage all --omp $(OMP_THREADS)
 	OMP_NUM_THREADS=1 uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all --jobs $(JOBS)
 
-reproduce-all: campaign-phase2 campaign-phase3 campaign-phase4 nal-reference figures verify
+campaign-hopf-stage2: build-cpp
+	uv run python experiments/hopf_extension/run_stage2_hopf_naca0012.py --stage all
+
+campaign-hopf-stage3: build-cpp
+	uv run python experiments/hopf_extension/run_stage3_envelope_and_airfoils.py --stage all
+
+reproduce-all: campaign-phase2 campaign-phase3 campaign-phase4 nal-reference campaign-hopf-stage2 campaign-hopf-stage3 figures verify
 
 clean:
 	rm -rf build

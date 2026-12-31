@@ -17,6 +17,7 @@ add_executable(singh_ns
     smoother.cpp
     multigrid.cpp
     io.cpp
+    stability.cpp
     main.cpp
 )
 
@@ -26,6 +27,11 @@ target_compile_options(singh_ns PRIVATE
     -Wall
     -Wextra
     -Wpedantic
+)
+
+target_link_libraries(singh_ns PRIVATE
+    /usr/lib/x86_64-linux-gnu/liblapack.so.3
+    /usr/lib/x86_64-linux-gnu/libblas.so.3
 )
 
 if(OpenMP_CXX_FOUND)
