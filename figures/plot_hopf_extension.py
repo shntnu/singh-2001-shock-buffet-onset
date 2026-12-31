@@ -205,7 +205,8 @@ def plot_fig2_m0725_hopf_crossing(fig_dir: Path) -> Path:
         if ur:
             ax_c.plot([float(r["alpha_deg"]) for r in ur], [float(r["omega_lc"]) for r in ur],
                       "s", color="#9467bd", ms=6.0, label="BDF2 URANS limit-cycle $\\omega_{\\mathrm{LC}}$")
-    ax_c.axhspan(0.28, 0.35, color="#e6f5d0", alpha=0.6, label="WP4.2 / Crouch onset band ($0.28\\text{–}0.35$)")
+    ax_c.axhspan(0.28, 0.35, color="#e6f5d0", alpha=0.6,
+                 label="WP4.2 URANS band ($0.28\\text{–}0.35$; inner iterations unconverged, see audit)")
     ax_c.set_xlabel("Angle of attack $\\alpha$ (deg)")
     ax_c.set_ylabel("Reduced frequency $\\bar{f} = \\omega c / U_\\infty$ (rad)")
     ax_c.set_title("(c) Modal Frequency $\\omega(\\alpha)$ vs. Physical URANS")
@@ -434,11 +435,16 @@ def plot_fig6_naca0012_envelope(fig_dir: Path) -> Path:
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 5.4), dpi=200)
 
-    # McDevitt & Okuno (1985) experimental onset band (digitized in Phase 3)
-    m_exp = np.array([0.700, 0.725, 0.750, 0.775, 0.800])
-    a_exp_lo = np.array([5.10, 4.10, 3.40, 2.30, 1.15])
-    a_exp_hi = np.array([7.60, 6.60, 5.50, 4.40, 3.50])
-    ax1.fill_between(m_exp, a_exp_lo, a_exp_hi, color="#e0e0e0", alpha=0.65, label="McDevitt & Okuno (1985) exp. zone")
+    # McDevitt & Okuno (1985, NASA TP-2485) Fig. 25(f): buffet-onset angle alpha_B at Re_c = 10^7, read off
+    # the plot (same values as docs/repro-targets.md; checked against the primary PDF in the audit of
+    # 2026-12-31).  The report gives an onset boundary only: there is no measured upper edge of a buffet
+    # "zone" and no data at M = 0.70, so none is drawn.
+    m_exp = np.array([0.725, 0.750, 0.775, 0.800])
+    a_exp_lo = np.array([4.0, 3.3, 2.2, 0.6])
+    a_exp_hi = np.array([4.1, 3.6, 2.4, 1.2])
+    ax1.errorbar(m_exp, 0.5 * (a_exp_lo + a_exp_hi), yerr=0.5 * (a_exp_hi - a_exp_lo), fmt="D", color="black",
+                 ms=5.5, capsize=4, lw=1.4, zorder=7,
+                 label="McDevitt & Okuno (1985) onset $\\alpha_B$, Fig. 25f, $Re_c=10^7$")
 
     lower = [r for r in env_rows if r["branch_type"] == "lower_onset" and r["alpha_c_deg"]]
     upper = [r for r in env_rows if r["branch_type"] == "upper_restabilization" and r["alpha_c_deg"]]
@@ -468,8 +474,9 @@ def plot_fig6_naca0012_envelope(fig_dir: Path) -> Path:
         ax1.plot([float(r["mach"]) for r in p3_2lv], [float(r["alpha_onset_deg"]) for r in p3_2lv],
                  "s", color="#1f77b4", ms=6.0, fillstyle="none", mew=1.6, label="Phase 3 2L-V onset ($0.1^\\circ$ steps)")
     ax1.plot([0.725, 0.775, 0.800], [4.80, 2.90, 1.60], "^", color="#9467bd", ms=6.5, label="Singh (2001) reported onset")
-    ax1.scatter([0.760], [3.15], marker="*", s=130, color="#2ca02c", edgecolor="black", zorder=6,
-                label="Crouch et al. (2007) SA ($M=0.76, 3.15^\\circ$)")
+    # Crouch, Garbaruk, Magidov & Travin (2009, JFM 628) Sec. 4: alpha_c ~ 3.02 deg at M = 0.76 (N_SC = 80).
+    ax1.scatter([0.760], [3.02], marker="*", s=130, color="#2ca02c", edgecolor="black", zorder=6,
+                label="Crouch et al. (2009) SA ($M=0.76, \\alpha_c \\approx 3.02^\\circ$)")
 
     # Also scatter scanned unstable vs stable points lightly to show full 2D tongue
     st_pts = [(float(r["mach"]), float(r["alpha_deg"])) for r in scan_rows if float(r["osc_sigma"]) <= 0.0]
@@ -486,8 +493,10 @@ def plot_fig6_naca0012_envelope(fig_dir: Path) -> Path:
     ax1.grid(True, alpha=0.3)
     ax1.legend(loc="upper right", fontsize=7.4)
 
-    ax2.axhspan(0.44, 0.55, color="#e6f5d0", alpha=0.65,
-                label="McDevitt & Okuno (1985, TP-2485) exp. $\\bar{f} \\in [0.44, 0.55]$")
+    # TP-2485 Table 4, f_bar = 2 pi f c / U_inf at Re_c = 10^7, measured INSIDE the buffet region
+    # (alpha = 6, 4, 4, 4 deg), not at onset.
+    ax2.scatter([0.72, 0.75, 0.77, 0.80], [0.55, 0.47, 0.44, 0.38], marker="D", s=42, color="black", zorder=7,
+                label="McDevitt & Okuno (1985) Table 4, in buffet ($\\alpha=6^\\circ,4^\\circ,4^\\circ,4^\\circ$)")
     if lower:
         m_lo = [float(r["mach"]) for r in lower]
         om_lo = [float(r["omega_c"]) for r in lower]
@@ -496,7 +505,7 @@ def plot_fig6_naca0012_envelope(fig_dir: Path) -> Path:
     ax2.scatter([0.725], [0.3175], marker="^", s=70, color="#1f77b4", zorder=6,
                 label="Present $641\\times 129$ Hopf ($M=0.725, \\omega_c=0.318$)")
     ax2.scatter([0.760], [0.280], marker="*", s=130, color="#2ca02c", edgecolor="black", zorder=6,
-                label="Crouch et al. (2007) SA ($M=0.76, \\omega_c = 0.28$)")
+                label="Crouch et al. SA ($M=0.76, \\omega_c = 0.28$; not verified against source)")
     ax2.scatter([0.725], [0.2824], marker="s", s=55, color="#9467bd", zorder=5,
                 label="WP4.2 BDF2 URANS ($M=0.725, 4.80^\\circ, \\bar{f}=0.282$)")
     ax2.set_xlabel("Freestream Mach number $M_\\infty$")
@@ -601,11 +610,13 @@ def plot_fig8_rae2822_and_synthesis(fig_dir: Path) -> Path:
               label="Present C++20 upper $-C_p$ ($M=0.725, \\alpha=2.31^\\circ$)")
     ax_a.plot([float(r["x"]) for r in lo_s], [-float(r["Cp"]) for r in lo_s], "--", color="#1f77b4", lw=1.7,
               label="Present C++20 lower $-C_p$")
-    # Key AGARD-AR-138 Case 6 experimental anchor stations (Cook et al. 1979 Table 6.2 Case 6)
+    # APPROXIMATE anchor values only: these twelve rounded points are NOT the tabulated AGARD-AR-138
+    # Case 6 pressures (the report is not in the project Drive `references/` folder and could not be
+    # checked in the audit of 2026-12-31).  Replace with the tabulated data before publication.
     exp_x_up = [0.02, 0.10, 0.20, 0.30, 0.40, 0.50, 0.55, 0.60, 0.70, 0.80, 0.90, 0.98]
     exp_mcp_up = [0.62, 0.89, 0.97, 1.04, 1.09, 1.13, 0.68, 0.46, 0.29, 0.14, -0.02, -0.18]
-    ax_a.scatter(exp_x_up, exp_mcp_up, marker="o", s=38, color="black", zorder=5,
-                 label="Cook et al. (1979) AGARD Case 6 exp. upper")
+    ax_a.scatter(exp_x_up, exp_mcp_up, marker="o", s=38, facecolor="none", edgecolor="black", zorder=5,
+                 label="Approximate Case 6 upper-surface anchors (not tabulated data; unverified)")
     ax_a.set_xlabel("Chordwise station $x / c$")
     ax_a.set_ylabel("Negative pressure coefficient $-C_p$")
     ax_a.set_title("(a) RAE 2822 AGARD-AR-138 Case 6 Steady Validation ($Re_c=6.5\\times 10^6$)")

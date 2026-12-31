@@ -144,6 +144,7 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "fgmres_iters") cfg.fgmres_iters = std::max(1, std::stoi(val));
     else if (key == "fgmres_tol") cfg.fgmres_tol = std::stod(val);
     else if (key == "prec_cycles") cfg.prec_cycles = std::max(1, std::stoi(val));
+    else if (key == "prop_mode") cfg.prop_mode = val;
     else if (key == "shift_sigma") cfg.shift_sigma = std::stod(val);
     else if (key == "shift_omega") cfg.shift_omega = std::stod(val);
     else if (key == "polish_iters") cfg.polish_iters = std::max(0, std::stoi(val));

@@ -1361,6 +1361,8 @@ std::vector<EigenPairSummary> run_physical_stability_analysis(MultigridSolver& m
         std::vector<double> vi;
     };
     std::vector<CandidateMode> modes;
+    double cert_worst_gmres_rel = -1.0;   // worst FGMRES relative residual over all resolvent solves (-1: n/a)
+    long long cert_lin_solves = 0;
 
     auto add_or_merge_candidate = [&](std::vector<double>&& vr,
                                       std::vector<double>&& vi,
@@ -1554,10 +1556,41 @@ std::vector<EigenPairSummary> run_physical_stability_analysis(MultigridSolver& m
                   << ", K=" << K_p << " -> tau=" << tau_p
                   << ", ic=" << ic_p << ")...\n";
 
+        // prop_mode == "resolvent": P = s^K (s I - J)^{-K} with s = 1/dt*, every solve by right-preconditioned
+        // FGMRES on the exact matrix-free J to cfg.fgmres_tol.  Its eigenvalues are theta = (1 - lambda/s)^{-K}
+        // exactly (no time-discretisation or inner-iteration bias); the worst FGMRES residual is reported.
+        const bool use_resolvent = (cfg.prop_mode == "resolvent");
+        const double s_shift = 1.0 / dt_p;
+        double worst_gmres_rel = 0.0;
+        long long n_lin_solves = 0;
+        auto apply_P = [&](const std::vector<double>& vin, std::vector<double>& vout) {
+            if (!use_resolvent) {
+                ctx.apply_bdf2_propagator(dt_p, K_p, ic_p, vin, vout);
+                return;
+            }
+            std::vector<double> cur = vin, nxt;
+            for (int kk = 0; kk < K_p; ++kk) {
+                const double rel = ctx.solve_shifted_real_fgmres(s_shift, s_shift, cur, nxt,
+                                                                 cfg.fgmres_iters, cfg.fgmres_tol);
+                worst_gmres_rel = std::max(worst_gmres_rel, rel);
+                ++n_lin_solves;
+                cert_worst_gmres_rel = worst_gmres_rel;
+                cert_lin_solves = n_lin_solves;
+                for (double& x : nxt) x *= s_shift;
+                cur.swap(nxt);
+            }
+            vout = std::move(cur);
+        };
+        if (use_resolvent) {
+            std::cout << "  prop_mode=resolvent: exact-J shift-invert, s=" << std::fixed << std::setprecision(4)
+                      << s_shift << ", K=" << K_p << ", fgmres_iters=" << cfg.fgmres_iters
+                      << ", fgmres_tol=" << std::scientific << std::setprecision(1) << cfg.fgmres_tol << "\n";
+        }
+
         std::vector<double> seed = build_smooth_seed_vector(g);
         std::vector<double> v0(n, 0.0);
         // Pre-filter initial seed through P_tau once to project onto smooth slow hydrodynamic manifold
-        ctx.apply_bdf2_propagator(dt_p, K_p, ic_p, seed, v0);
+        apply_P(seed, v0);
         double n0 = ctx.w_norm2(v0);
         if (n0 <= 1e-30) {
             v0 = seed;
@@ -1573,7 +1606,7 @@ std::vector<EigenPairSummary> run_physical_stability_analysis(MultigridSolver& m
         double h_tail = 0.0;
         for (int j = 0; j < m; ++j) {
             std::vector<double> w;
-            ctx.apply_bdf2_propagator(dt_p, K_p, ic_p, V[static_cast<size_t>(j)], w);
+            apply_P(V[static_cast<size_t>(j)], w);
 
             for (int pass = 0; pass < 2; ++pass) {
                 for (int i = 0; i <= j; ++i) {
@@ -1643,11 +1676,30 @@ std::vector<EigenPairSummary> run_physical_stability_analysis(MultigridSolver& m
                 col += 2;
             }
 
-            if (abs_mu < 0.12 || yn2 < 1e-24) continue; // skip deeply damped fast transients (Re(lambda) < -2.1/tau)
+            if (!use_resolvent && (abs_mu < 0.12 || yn2 < 1e-24)) continue; // skip deeply damped fast transients (Re(lambda) < -2.1/tau)
+            if (use_resolvent && (abs_mu < 1e-3 || yn2 < 1e-24)) continue;   // |lambda - s| > ~1e3 s: stiff modes
 
-            const double prop_res = h_tail * std::sqrt(y_last2 / yn2);
-            const double p_sig = std::log(abs_mu) / tau_p;
-            const double p_om = std::abs(std::atan2(mui, mur)) / tau_p;
+            double prop_res = h_tail * std::sqrt(y_last2 / yn2);
+            double p_sig = std::log(abs_mu) / tau_p;
+            double p_om = std::abs(std::atan2(mui, mur)) / tau_p;
+            if (use_resolvent) {
+                // theta = (1 - lambda/s)^{-K}  =>  lambda = s * (1 - theta^{-1/K})   (principal branch)
+                const Complex theta(mur, mui);
+                const Complex root = std::pow(theta, -1.0 / static_cast<double>(K_p));
+                const Complex lam = s_shift * (Complex(1.0, 0.0) - root);
+                p_sig = lam.real();
+                p_om = std::abs(lam.imag());
+                prop_res = prop_res / abs_mu;  // Ritz residual relative to |theta|
+            }
+
+            if (use_resolvent) {
+                // Ritz vectors of the exact resolvent are (approximate) eigenvectors of J itself: no filtering.
+                std::vector<double> jvr(n, 0.0), jvi(n, 0.0);
+                ctx.apply_J(vr, jvr);
+                if (std::abs(mui) >= 1e-14) ctx.apply_J(vi, jvi);
+                add_or_merge_candidate(std::move(vr), std::move(vi), jvr, jvi, p_sig, p_om, prop_res);
+                continue;
+            }
 
             // Apply 1 short smoothing filter (2 steps of dt*=0.04) to damp any residual 1e-5 sublayer
             // component by ~1e3x without altering true eigenvectors of J, then evaluate exact J*v!
@@ -1809,6 +1861,15 @@ std::vector<EigenPairSummary> run_physical_stability_analysis(MultigridSolver& m
              << "  \"lead_nearfield_frac\": " << lead.nearfield_frac << ",\n"
              << "  \"lead_farfield_ratio\": " << lead.farfield_ratio << ",\n"
              << "  \"lead_dCL_amp\": " << lead.dCL_amp << ",\n"
+             << "  \"prop_mode\": \"" << cfg.prop_mode << "\",\n"
+             << "  \"krylov_dim\": " << cfg.krylov_dim << ",\n"
+             << "  \"resolvent_dt\": " << cfg.resolvent_dt << ",\n"
+             << "  \"resolvent_steps\": " << cfg.resolvent_steps << ",\n"
+             << "  \"prec_cycles\": " << cfg.prec_cycles << ",\n"
+             << "  \"fgmres_iters\": " << cfg.fgmres_iters << ",\n"
+             << "  \"fgmres_tol\": " << cfg.fgmres_tol << ",\n"
+             << "  \"worst_fgmres_rel\": " << cert_worst_gmres_rel << ",\n"
+             << "  \"lin_solves\": " << cert_lin_solves << ",\n"
              << "  \"jv_evals\": " << ctx.jv_evals << ",\n"
              << "  \"prec_evals\": " << ctx.prec_evals << "\n"
              << "}\n";

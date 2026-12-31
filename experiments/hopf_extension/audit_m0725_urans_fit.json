@@ -1,0 +1,18 @@
+{
+  "eq480": {
+    "alpha_deg": 4.8,
+    "restart_from_alpha_deg": 4.8,
+    "t_star_end": 130.0,
+    "median_inner_log10_drop": -1.0905605972875,
+    "CL_start": 0.642635320381,
+    "fit_sigma": 0.15429907328370296,
+    "fit_omega": 0.6743464957038523,
+    "fit_t0": 14.4,
+    "fit_t1": 56.9,
+    "fit_rel_rms": 0.03772732197795199,
+    "tail_window": 40.0,
+    "tail_dCL_ptp": 0.482587944615,
+    "tail_CL_mean": 0.5749662869249351,
+    "tail_omega_fft": 0.2839968421262755
+  }
+}

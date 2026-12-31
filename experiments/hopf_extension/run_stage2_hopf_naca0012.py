@@ -54,6 +54,16 @@ from run_phase3_sweeps import compute_cycle_locked_stats, extract_surface_shock_
 from run_wp4_urans_and_finegrid import compute_urans_cycle_locked_stats
 
 
+# Inner dual-time iteration used by `--mode stability` on the 321x65 grids.  The audit of 2026-12-31
+# (Issue #2 finding C1, `audit_m0725_inner_convergence.csv`) showed that the original 10 two-level
+# V-cycles per physical step leave the propagator eigenvalue 35-40% off in both sigma and omega at
+# alpha = 4.80 deg, while 40 four-level W-cycles agree with 60 to 0.3% and with 160 two-level cycles to
+# 2%.  The tracked Stage 2 CSVs that predate this change were NOT regenerated with it.
+CONVERGED_INNER = dict(prec_cycles=40, mg_levels=4)
+# Arnoldi residual below which a Ritz pair is treated as resolved (see `osc_resolved`).
+RESOLVED_PROP_RES = 2.0e-2
+
+
 def make_env(omp_threads: int) -> dict[str, str]:
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = str(omp_threads)
@@ -325,6 +335,7 @@ def load_stability_summary(out_dir: Path) -> dict[str, Any]:
         cert["osc_res_l2"] = float(osc_mode["res_norm"]) if rq_clean else cert["osc_prop_res"]
         cert["osc_nearfield"] = float(osc_mode["nearfield_frac"])
         cert["osc_dCL_amp"] = float(osc_mode["dCL_amp"])
+        cert["osc_placeholder"] = 0
     else:
         any_osc = [
             r for r in spec_rows
@@ -347,7 +358,14 @@ def load_stability_summary(out_dir: Path) -> dict[str, Any]:
             cert["osc_res_l2"] = float(m0["res_norm"]) if rq_ok else cert["osc_prop_res"]
             cert["osc_nearfield"] = float(m0["nearfield_frac"])
             cert["osc_dCL_amp"] = float(m0["dCL_amp"])
+            cert["osc_placeholder"] = 0
         else:
+            # No Ritz pair passed the filters.  The numeric values below are PLACEHOLDERS, not results
+            # (kept numeric because downstream table writers format them); `osc_placeholder = 1` marks
+            # them and they must never be interpolated or reported as a growth rate.
+            print(f"  WARNING: no oscillatory Ritz pair resolved in {out_dir}; writing placeholder sigma=-0.25, omega=0",
+                  flush=True)
+            cert["osc_placeholder"] = 1
             cert["osc_sigma"] = -0.25
             cert["osc_omega"] = 0.0
             cert["osc_res_l2"] = float(cert["lead_res_norm_l2"])
@@ -358,6 +376,9 @@ def load_stability_summary(out_dir: Path) -> dict[str, Any]:
             cert["osc_dCL_amp"] = 0.0
 
     cert["second_phys_sigma"] = max(other_phys_sigmas) if other_phys_sigmas else math.nan
+    # A selected pair counts as resolved only if its Arnoldi residual is small.  Unresolved pairs
+    # typically sit at sigma ~ -0.2 +/- 0.05 regardless of alpha and are artefacts of the Krylov space.
+    cert["osc_resolved"] = int(cert["osc_placeholder"] == 0 and float(cert["osc_prop_res"]) <= RESOLVED_PROP_RES)
     surf = extract_surface_shock_and_sep(out_dir / "surface.csv", float(cert["mach"]))
     cert["xs_sonic"] = surf["xs_sonic"]
     cert["sep_frac"] = surf["sep_frac"]
@@ -369,6 +390,11 @@ def interpolate_hopf_crossing(points: list[dict[str, Any]], sig_key: str = "osc_
     pts = sorted([p for p in points if float(p[om_key]) > 0.05], key=lambda x: float(x["alpha_deg"]))
     for i in range(len(pts) - 1):
         s0, s1 = float(pts[i][sig_key]), float(pts[i + 1][sig_key])
+        # Both bracket points must be resolved Ritz pairs (when the flag is available); a sign change
+        # between an unresolved pair and a resolved one is not a crossing.  NOTE: the caller is still
+        # responsible for the two states lying on the same steady-solution branch (audit finding C4).
+        if int(pts[i].get("osc_resolved", 1)) == 0 or int(pts[i + 1].get("osc_resolved", 1)) == 0:
+            continue
         if s0 <= 0.0 < s1:
             a0, a1 = float(pts[i]["alpha_deg"]), float(pts[i + 1]["alpha_deg"])
             w0, w1 = float(pts[i][om_key]), float(pts[i + 1][om_key])
@@ -474,7 +500,7 @@ def stage_m0725_curve(force: bool = False) -> None:
             ex.submit(
                 run_stability_point, grid, sav, odir, 0.725, a, flags,
                 lin_bl_mode=mode, krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
-                prec_cycles=10, mg_levels=2, omp_threads=2, force=force,
+                **CONVERGED_INNER, omp_threads=2, force=force,
             ): (a, mode, odir)
             for (a, mode, sav, odir) in jobs
         }
@@ -666,6 +692,8 @@ def stage_fine_641(force: bool = False, only_baseflows: bool = False) -> None:
         c = run_stability_point(
             grid, sav, odir, 0.725, a, stab_flags,
             lin_bl_mode="full", krylov_dim=16, resolvent_dt=0.14, resolvent_steps=6,
+            # NOTE (audit C1/C7): 11 three-level cycles per step is not inner-converged and the 641x129 base
+            # flows reach only ||F|| ~ 2e-3..4e-3; the tracked fine-grid eigenvalues are provisional.
             prec_cycles=11, mg_levels=3, omp_threads=4, force=force,
         )
         pts.append(c)
@@ -733,7 +761,7 @@ def stage_multi_mach(force: bool = False, only_mach: float | None = None) -> Non
             ex.submit(
                 run_stability_point, grid, sav, odir, mach, a, flags,
                 lin_bl_mode="full", krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
-                prec_cycles=10, mg_levels=2, omp_threads=2, force=force,
+                **CONVERGED_INNER, omp_threads=2, force=force,
             ): (mach, a)
             for (mach, a, sav, odir) in stab_jobs
         }
@@ -847,7 +875,7 @@ def stage_two_regime(force: bool = False, only_regime: str | None = None) -> Non
             c = run_stability_point(
                 g_c7, sav, sdir, 0.725, a, rflags,
                 lin_bl_mode="full", krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
-                prec_cycles=10, mg_levels=2, omp_threads=4, force=force,
+                **CONVERGED_INNER, omp_threads=4, force=force,
             )
             rpts.append(c)
 

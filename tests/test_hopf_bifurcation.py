@@ -218,6 +218,9 @@ def test_stage25_lean4_formal_companion_zero_sorry() -> None:
 
     lake_bin = shutil.which("lake") or str(Path.home() / ".elan" / "bin" / "lake")
     if Path(lake_bin).exists():
+        # Fetch prebuilt Mathlib oleans first so a clean checkout never compiles Mathlib from source.
+        cache = subprocess.run([lake_bin, "exe", "cache", "get"], cwd=FORMAL_DIR, capture_output=True, text=True)
+        assert cache.returncode == 0, f"lake exe cache get failed:\n{cache.stdout[-2000:]}\n{cache.stderr[-2000:]}"
         proc = subprocess.run([lake_bin, "build"], cwd=FORMAL_DIR, capture_output=True, text=True)
         assert proc.returncode == 0, f"lake build failed:\n{proc.stdout}\n{proc.stderr}"
 

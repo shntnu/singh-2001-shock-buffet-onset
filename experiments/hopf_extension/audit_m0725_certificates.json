@@ -1,0 +1,36 @@
+{
+  "mach": 0.725,
+  "alpha_deg": 4.8,
+  "base_CL": 0.642635315651181,
+  "base_res_l2_vol": 9.21006720944489e-08,
+  "inner_iteration": "40 four-level W-cycles per physical step",
+  "krylov_dim": 36,
+  "tau": 0.84,
+  "prop_sigma": 0.152078214009257,
+  "prop_omega": 0.668728762727421,
+  "prop_res": 6.80210824233548e-07,
+  "rq_sigma": 0.160688033615314,
+  "rq_omega": 0.666914807135126,
+  "rq_res_J": 0.12651558203274,
+  "rat_mu_re": [
+    96165857,
+    100000000
+  ],
+  "rat_mu_im": [
+    60523442,
+    100000000
+  ],
+  "rat_prop_res_upper": [
+    7,
+    10000000
+  ],
+  "rat_sigma": [
+    152078,
+    1000000
+  ],
+  "rat_omega": [
+    668729,
+    1000000
+  ],
+  "kappa_bound": 100000
+}

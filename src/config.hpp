@@ -124,6 +124,8 @@ struct Config {
     int fgmres_iters = 16;                   // Max FGMRES iterations per shifted linear solve
     double fgmres_tol = 1e-6;                // Relative residual tolerance for FGMRES linear solves
     int prec_cycles = 10;                    // Inner multigrid cycles per linearized BDF2 step / preconditioner
+    std::string prop_mode = "trajectory";    // "trajectory": FD of fixed-inner-cycle dual-time BDF2 runs (inexact map);
+                                             // "resolvent": exact-J real shift-invert (s I - J)^{-K}, s = 1/resolvent_dt, FGMRES to fgmres_tol
     double shift_sigma = 0.0;                // Optional complex shift real part sigma_s
     double shift_omega = 0.0;                // Optional complex shift imag part omega_s (>0 activates targeted shift-invert)
     int polish_iters = 0;                    // Optional post-Arnoldi complex shift-invert polishing iterations

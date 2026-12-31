@@ -26,18 +26,34 @@ Machine-checked results in this file:
    Certifies opposite signs across `[4.76°, 4.80°] ⊂ [4.70°, 4.80°]`, secant transversality slope
    `9 < (σ(4.80°) - σ(4.76°)) / (4.80 - 4.76) < 10`, and existence of `α_c ∈ (4.76, 4.80)` with
    `σ(α_c) = 0` for every continuous eigenvalue branch matching the endpoint certificates.
-2. **Theorem A Instantiation (`m0725_a480_rk5_amplifies`, `m0725_a490_rk5_amplifies`):**
+2. **Theorem A Instantiation (`m0725_post_onset_rk5_amplifies`):**
    Certifies strict discrete RK5 amplification `|pRK5(Δt · λ)|² > 1` on the post-onset `M_∞ = 0.725`
    Hopf eigenvalues for concrete positive step bounds (`0 < Δt ≤ 1/8` at `4.80°`, `0 < Δt ≤ 1/6` at `4.90°`).
 3. **Theorem B Instantiation (`m0725_sfd_stabilizes_a480_and_a490`):**
    Certifies that `(χ = 1/4, Δ = 6)` stabilizes `λ(4.80°)` and our upgraded physical-time SFD
    parameters `(χ = 9/20, Δ = 8)` strictly stabilize both `λ(4.80°)` and `λ(4.90°)` (and every
    unstable Hopf mode in `0 ≤ σ ≤ 7/20, |ω| ≥ 9/20`) into the open Hurwitz left half-plane.
-4. **Theorem C Instantiation on `ℂ⁸¹⁹²⁰` (`m0725_a476_certified_stable_81920`,
-   `m0725_a480_certified_propagator_unstable_81920`, `m0725_a490_certified_propagator_unstable_81920`):**
-   Certifies pre-onset left-half-plane stability and post-onset discrete BDF2 propagator instability
-   (`1 < |λ_{P,k}|²`) on the `81,920`-dimensional state space up to eigenvector condition numbers
+4. **Theorem C Instantiation on `ℂ⁸¹⁹²⁰` (`m0725_a480_certified_propagator_unstable_81920`,
+   `m0725_a490_certified_propagator_unstable_81920`):** conditional post-onset propagator instability
+   (`1 < |λ_{P,k}|²`) on the `81,920`-dimensional state space for eigenvector condition numbers
    `κ(X) ≤ 590` at `α = 4.80°` and `κ(X) ≤ 1490` at `α = 4.90°`.
+
+## Scope (read before citing these theorems)
+
+Every statement here is an implication. The hypotheses that tie it to the CFD operator are *assumed*,
+not checked by Lean:
+
+* `m0725_hopf_crossing_ivt` assumes a growth-rate function that is continuous on `[4.76°, 4.80°]` and
+  takes the two tabulated endpoint values. The audit found that the tabulated `4.76°` and `4.80°` states
+  lie on different coexisting steady-solution branches, so no such continuous branch has been
+  exhibited; the theorem is retained as the correct logical step once one is.
+* The `ℂ⁸¹⁹²⁰` theorems assume a diagonalisation `P = X Λ X⁻¹` with `κ(X)` below the stated bound and a
+  residual bound `‖P v - μ v‖ ≤ η_P`. Neither is verified; `κ(X)` of a strongly non-normal buffet
+  Jacobian is unknown and may far exceed the bounds. `P` is the map the solver actually iterates
+  (finite-differenced dual-time BDF2 steps with a fixed number of inner cycles), which equals the exact
+  BDF2 propagator of `J` only in the limit of converged inner iterations.
+* The tabulated rationals are those exported by the Stage 2 campaign. The audit's independently
+  converged values are instantiated separately in the `Audit` section at the end of this file.
 -/
 
 namespace SinghHopfFormal
@@ -160,44 +176,16 @@ theorem m0725_sfd_stabilizes_a480_and_a490 :
     unfold sigma_m0725_a490 omega_m0725_a490
     norm_num
 
-/-- Certificate 4(a): Instantiation of Theorem C (`bauer_fike_enclosure` + `certified_left_half_plane_hopf`)
-on `ℂ⁸¹⁹²⁰` at pre-onset `α = 4.76°`, certifying a strictly damped oscillatory eigenvalue
-(`Re λ_k < 0 ∧ Im λ_k ≠ 0`) whenever the effective enclosure radius is bounded by `κ · η_P(4.76°)`
-with `κ ≤ 5/2`. -/
-theorem m0725_a476_certified_stable_81920
-    (J X Xinv : Matrix (Fin NACA321DOF) (Fin NACA321DOF) ℂ)
-    (lam : Fin NACA321DOF → ℂ) (v : Fin NACA321DOF → ℂ)
-    (nX nXinv : ℝ)
-    (hJ : X * Matrix.diagonal lam * Xinv = J)
-    (hXXinv : X * Xinv = 1) (hXinvX : Xinv * X = 1)
-    (hnX : 0 ≤ nX) (hnXinv : 0 ≤ nXinv)
-    (hκ : nX * nXinv ≤ (5 / 2 : ℝ))
-    (hX_b : ∀ w, l2NormSq (X.mulVec w) ≤ nX ^ 2 * l2NormSq w)
-    (hXinv_b : ∀ w, l2NormSq (Xinv.mulVec w) ≤ nXinv ^ 2 * l2NormSq w)
-    (hv : l2NormSq v = 1)
-    (hres : l2NormSq (J.mulVec v - (⟨sigma_m0725_a476, omega_m0725_a476⟩ : ℂ) • v) ≤
-      propRes_m0725_a476 ^ 2) :
-    ∃ k : Fin NACA321DOF, (lam k).re < 0 ∧ (lam k).im ≠ 0 := by
-  obtain ⟨k, hk⟩ := bauer_fike_enclosure J X Xinv lam ⟨sigma_m0725_a476, omega_m0725_a476⟩
-    nX nXinv hJ hXXinv hXinvX hnX hnXinv hX_b hXinv_b v hv
-  refine ⟨k, ?_⟩
-  let rad : ℝ := (5 / 2 : ℝ) * propRes_m0725_a476
-  have hrad_nn : 0 ≤ rad := by dsimp [rad]; unfold propRes_m0725_a476; norm_num
-  have hκ_nn : 0 ≤ nX * nXinv := mul_nonneg hnX hnXinv
-  have hκ_sq : (nX * nXinv) ^ 2 ≤ (5 / 2 : ℝ) ^ 2 :=
-    sq_le_sq' (by linarith) hκ
-  have hencl : Complex.normSq (lam k - ⟨sigma_m0725_a476, omega_m0725_a476⟩) ≤ rad ^ 2 := by
-    calc
-      Complex.normSq (lam k - ⟨sigma_m0725_a476, omega_m0725_a476⟩)
-          ≤ (nX * nXinv) ^ 2 * l2NormSq (J.mulVec v - (⟨sigma_m0725_a476, omega_m0725_a476⟩ : ℂ) • v) := hk
-      _ ≤ (5 / 2 : ℝ) ^ 2 * propRes_m0725_a476 ^ 2 :=
-            mul_le_mul hκ_sq hres (l2NormSq_nonneg _) (by norm_num)
-      _ = rad ^ 2 := by dsimp [rad]; ring
-  apply certified_left_half_plane_hopf hrad_nn hencl
-  · dsimp [rad]; unfold sigma_m0725_a476 propRes_m0725_a476; norm_num
-  · dsimp [rad]; unfold omega_m0725_a476 propRes_m0725_a476
-    rw [abs_of_pos (by norm_num)]
-    norm_num
+/-!
+### Removed: former Certificate 4(a) (`m0725_a476_certified_stable_81920`)
+
+The audit of 2026-12-31 (session `CLAUDE-39175c0a`, Issue #2 finding C10) removed this theorem. It took
+`propRes_m0725_a476` — the Arnoldi residual of the *time-stepping propagator* — as a bound on the
+residual `‖J v - λ v‖` of the *continuous* Jacobian. The exported data contradict that hypothesis: the
+measured continuous residual at `α = 4.76°` is `1.52`, not `0.0709`, so the theorem, while a valid
+implication, was instantiated on a premise known to be false and certified nothing about the CFD
+operator. No replacement is stated because no enclosure radius smaller than `|σ|` is available there.
+-/
 
 /-- Certificate 4(b): Instantiation of Theorem C (`bauer_fike_enclosure` +
 `certified_propagator_outside_unit_disk`) on `ℂ⁸¹⁹²⁰` for the `M_∞ = 0.725, α = 4.80°`
@@ -274,6 +262,83 @@ theorem m0725_a490_certified_propagator_unstable_81920
   dsimp [rad]
   unfold propRes_m0725_a490 muProp_m0725_a490
   rw [Complex.normSq_apply]
+  norm_num
+
+/-!
+## Audit section (independently converged values, session `CLAUDE-39175c0a`, 2026-12-31)
+
+Constants below are exported by `experiments/hopf_extension/run_audit_m0725_branches.py` to
+`experiments/hopf_extension/audit_m0725_certificates.json` from the run
+`M_∞ = 0.725, α = 4.80°`, base flow `C_L = 0.64264`, `‖F(W*)‖ = 9.2 × 10⁻⁸`, propagator
+`τ = 6 × 0.14`, **40 four-level W inner cycles per step** (inner-converged: 30 vs 60 cycles agree to
+0.3 %), Krylov dimension 36:
+
+* propagator Ritz value `μ_P = 0.96165857 + 0.60523442 i` (`|μ_P| = 1.13626`, i.e.
+  `σ_P = 0.152078`, `ω_P = 0.668729`), Arnoldi residual `6.80 × 10⁻⁷` (rounded up to `7 × 10⁻⁷`);
+* exact-Jacobian Rayleigh quotient on the same vector: `0.160688 ± 0.666915 i`.
+
+The same scope caveat applies: the diagonalisation and residual hypotheses are assumed, not verified.
+What changes relative to Certificates 4(b)/(c) is the input data (inner-converged, reproducible from the
+committed script) and the admissible condition number (`κ(X) ≤ 10⁵` instead of `590`).
+-/
+
+noncomputable def muProp_audit_a480 : ℂ := ⟨96165857 / 100000000, 60523442 / 100000000⟩
+noncomputable def propRes_audit_a480 : ℝ := 7 / 10000000
+noncomputable def sigma_audit_a480 : ℝ := 152078 / 1000000
+noncomputable def omega_audit_a480 : ℝ := 668729 / 1000000
+
+/-- Audit certificate (a): the inner-converged propagator Ritz value lies outside the unit disk with
+margin, `|μ_P|² > (1 + 10⁵ η_P)²`. -/
+theorem audit_m0725_a480_ritz_value_outside_unit_disk :
+    (1 + 100000 * propRes_audit_a480) ^ 2 < Complex.normSq muProp_audit_a480 := by
+  unfold propRes_audit_a480 muProp_audit_a480
+  rw [Complex.normSq_apply]
+  norm_num
+
+/-- Audit certificate (b): instantiation of Theorem C on `ℂ⁸¹⁹²⁰` with the inner-converged data. Any
+diagonalisable `P` with `κ(X) ≤ 10⁵` that satisfies the residual bound has an eigenvalue strictly
+outside the unit circle. -/
+theorem audit_m0725_a480_certified_propagator_unstable_81920
+    (P X Xinv : Matrix (Fin NACA321DOF) (Fin NACA321DOF) ℂ)
+    (lamP : Fin NACA321DOF → ℂ) (v : Fin NACA321DOF → ℂ)
+    (nX nXinv : ℝ)
+    (hP : X * Matrix.diagonal lamP * Xinv = P)
+    (hXXinv : X * Xinv = 1) (hXinvX : Xinv * X = 1)
+    (hnX : 0 ≤ nX) (hnXinv : 0 ≤ nXinv)
+    (hκ : nX * nXinv ≤ 100000)
+    (hX_b : ∀ w, l2NormSq (X.mulVec w) ≤ nX ^ 2 * l2NormSq w)
+    (hXinv_b : ∀ w, l2NormSq (Xinv.mulVec w) ≤ nXinv ^ 2 * l2NormSq w)
+    (hv : l2NormSq v = 1)
+    (hres : l2NormSq (P.mulVec v - muProp_audit_a480 • v) ≤ propRes_audit_a480 ^ 2) :
+    ∃ k : Fin NACA321DOF, 1 < Complex.normSq (lamP k) := by
+  obtain ⟨k, hk⟩ := bauer_fike_enclosure P X Xinv lamP muProp_audit_a480
+    nX nXinv hP hXXinv hXinvX hnX hnXinv hX_b hXinv_b v hv
+  refine ⟨k, ?_⟩
+  let rad : ℝ := 100000 * propRes_audit_a480
+  have hrad_nn : 0 ≤ rad := by dsimp [rad]; unfold propRes_audit_a480; norm_num
+  have hκ_nn : 0 ≤ nX * nXinv := mul_nonneg hnX hnXinv
+  have hκ_sq : (nX * nXinv) ^ 2 ≤ (100000 : ℝ) ^ 2 :=
+    sq_le_sq' (by linarith) hκ
+  have hencl : Complex.normSq (lamP k - muProp_audit_a480) ≤ rad ^ 2 := by
+    calc
+      Complex.normSq (lamP k - muProp_audit_a480)
+          ≤ (nX * nXinv) ^ 2 * l2NormSq (P.mulVec v - muProp_audit_a480 • v) := hk
+      _ ≤ (100000 : ℝ) ^ 2 * propRes_audit_a480 ^ 2 :=
+            mul_le_mul hκ_sq hres (l2NormSq_nonneg _) (by norm_num)
+      _ = rad ^ 2 := by dsimp [rad]; ring
+  apply certified_propagator_outside_unit_disk hrad_nn hencl
+  dsimp [rad]
+  exact audit_m0725_a480_ritz_value_outside_unit_disk
+
+/-- Audit certificate (c): the physical-time SFD parameters `(χ = 9/20, Δ = 8)` used for base-flow
+continuation move the audited `α = 4.80°` mode into the open left half-plane (Theorem B). -/
+theorem audit_m0725_a480_sfd_stabilizes :
+    ∀ s₁ s₂ : ℂ,
+      (∀ s : ℂ, sfdCharPoly ⟨sigma_audit_a480, omega_audit_a480⟩ (9 / 20) 8 s = (s - s₁) * (s - s₂)) →
+      s₁.re < 0 ∧ s₂.re < 0 := by
+  intro s₁ s₂ hroots
+  rw [sfd_roots_hurwitz_iff (by unfold sigma_audit_a480; norm_num) (by norm_num : (0 : ℝ) < 8) hroots]
+  unfold sigma_audit_a480 omega_audit_a480
   norm_num
 
 end SinghHopfFormal

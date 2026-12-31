@@ -19,6 +19,16 @@ Sub-stages (--stage <name> or --stage all):
 
 All binary grids, restarts, logs, and scratch run folders stay strictly inside gitignored `build/`.
 Compact reproducible CSVs are written to `experiments/hopf_extension/`.
+
+
+AUDIT NOTE (session CLAUDE-39175c0a, 2026-12-31, Issue #2 findings C1/C3/C8): every `--mode stability`
+call in this campaign uses 8-10 two-level inner cycles per physical step.  At NACA 0012, M = 0.725,
+alpha = 4.80 deg that setting leaves the propagator eigenvalue 35-40% away from its inner-converged
+value (`audit_m0725_inner_convergence.csv`), and most scan points are unresolved Ritz pairs
+(Arnoldi residual 0.1-0.34).  The eigenvalues, crossings, envelope and "closed tongue" in the Stage 3
+CSVs are therefore PROVISIONAL until this campaign is re-run with `CONVERGED_INNER` from
+`run_stage2_hopf_naca0012.py` and branch-resolved continuation.  The URANS and steady-validation rows
+are unaffected by that particular issue (see the report for their own caveats).
 """
 
 from __future__ import annotations
