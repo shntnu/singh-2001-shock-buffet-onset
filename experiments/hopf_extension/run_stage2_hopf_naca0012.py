@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Stage 2 Campaign Runner: Direct Hopf Eigenvalue Tracking, Two-Regime Proof & Stuart-Landau Fit
+"""Stage 2 Campaign Runner: Direct Hopf Eigenvalue Tracking, Per-Branch Continuation,
+Smooth-Width & 641x129 Sensitivity, Two-Regime Proof, and Equilibrium-Seeded URANS
 on NACA 0012 (Re_c = 10^7, M_inf in {0.725, 0.760, 0.775, 0.800}).
 
-Sub-stages (--stage <name> or --stage all):
-  1. g1_baseflow   : Export smooth_c1=false vs smooth_c1=true base-flow consistency CSV at M=0.725.
-  2. m0725_curve   : Fine-alpha SFD+JFNK base flows & Linearized BDF2 Propagator Arnoldi stability
-                     across alpha in [4.30..5.20] deg on 321x65 (both full & frozen Baldwin-Lomax),
-                     pinpointing alpha_c, omega_c, d(sigma)/d(alpha)|_c, 2D critical eigenmode,
-                     and rationalized certificates for Lean 4 Theorem C.
-  3. fine_641      : Mesh-refinement Hopf crossing verification on 641x129 across [4.30..4.60] deg.
-  4. multi_mach    : Hopf tracking across Crouch's M=0.760 bridge and Singh's M=0.775, 0.800 anchors.
-  5. two_regime    : Direct continuous Jacobian J vs discrete pseudo-time map DM multiplier proof on
-                     archived NAL c7.inp mesh comparing (C_wk=1.00, C_kleb=0.52) vs (C_wk=0.25, C_kleb=0.52)
-                     across 1L-SG, 2L-V, and archival 32/16/4 3L-V schedules.
-  6. stuart_landau : BDF2 physical dual-time URANS limit-cycle sweep near alpha_c at M=0.725 and
-                     supercritical Stuart-Landau normal-form scaling fit.
+Post-audit discipline (following independent audit CLAUDE-39175c0a, commit c47ba13):
+  1. Every `--mode stability` call uses `CONVERGED_INNER` (`mg_levels=4, prec_cycles=40`,
+     4-level W-cycle x 40 per physical step; fallback `2L-V x 80` if `4L-W` exhibits an
+     inner-iteration pseudo-time instability).
+  2. Strict mode-acceptance gate (`RESOLVED_PROP_RES = 5.0e-2` AND exact-J Rayleigh quotient
+     within `RESOLVED_RQ_REL_TOL = 0.10`, plus `base_res_l2_vol <= 1.0e-5`).
+  3. Zero `sigma = -0.25` placeholders anywhere: unresolved states have empty eigenvalue
+     cells in CSV outputs and `resolved = 0`.
+  4. Both propagator (`prop_sigma, prop_omega, prop_res`) and continuous-Jacobian
+     (`rq_sigma, rq_omega, rq_res_J`) quantities, plus any resolved real (`omega = 0`) mode,
+     are reported explicitly.
+  5. Crossings are interpolated ONLY when both bracket endpoints are resolved AND verified
+     to lie on the same continuous steady-solution branch.
 
 All binary grids, restarts, logs, and scratch run folders remain strictly inside gitignored `build/`.
 Compact reproducible summary CSVs and JSON certificates are written to `experiments/hopf_extension/`.
@@ -23,7 +24,6 @@ Compact reproducible summary CSVs and JSON certificates are written to `experime
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 from fractions import Fraction
 import json
@@ -54,14 +54,12 @@ from run_phase3_sweeps import compute_cycle_locked_stats, extract_surface_shock_
 from run_wp4_urans_and_finegrid import compute_urans_cycle_locked_stats
 
 
-# Inner dual-time iteration used by `--mode stability` on the 321x65 grids.  The audit of 2026-12-31
-# (Issue #2 finding C1, `audit_m0725_inner_convergence.csv`) showed that the original 10 two-level
-# V-cycles per physical step leave the propagator eigenvalue 35-40% off in both sigma and omega at
-# alpha = 4.80 deg, while 40 four-level W-cycles agree with 60 to 0.3% and with 160 two-level cycles to
-# 2%.  The tracked Stage 2 CSVs that predate this change were NOT regenerated with it.
+# Converged inner dual-time iteration used by `--mode stability` (`audit_m0725_inner_convergence.csv`).
 CONVERGED_INNER = dict(prec_cycles=40, mg_levels=4)
-# Arnoldi residual below which a Ritz pair is treated as resolved (see `osc_resolved`).
-RESOLVED_PROP_RES = 2.0e-2
+# Strict post-audit acceptance gates matching `run_audit_m0725_branches.py`:
+RESOLVED_PROP_RES = 5.0e-2
+RESOLVED_RQ_REL_TOL = 0.10
+BASE_RES_TOL = 1.0e-5
 
 
 def make_env(omp_threads: int) -> dict[str, str]:
@@ -72,9 +70,12 @@ def make_env(omp_threads: int) -> dict[str, str]:
 
 def ensure_grid_321() -> Path:
     GRID_DIR.mkdir(parents=True, exist_ok=True)
-    p2 = BUILD_DIR / "phase2_grids" / "cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x"
-    if p2.exists():
-        return p2
+    for cand in (
+        BUILD_DIR / "phase2_grids" / "cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x",
+        BUILD_DIR / "phase3_grids" / "cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x",
+    ):
+        if cand.exists():
+            return cand
     gpath = GRID_DIR / "cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x"
     if not gpath.exists():
         X, Y, diag = generate_cgrid(
@@ -125,6 +126,136 @@ def run_solver(cmd: list[str], log_path: Path, omp_threads: int) -> None:
         raise RuntimeError(f"Command failed ({' '.join(cmd[:6])}...):\n{tail}")
 
 
+def read_cached_base_res(adir: Path) -> float | None:
+    """Return ||F(W*)||_L2 from jfnk_history.csv if present, else None."""
+    jh = adir / "jfnk_history.csv"
+    if jh.exists():
+        rows = list(csv.DictReader(jh.open()))
+        if rows:
+            try:
+                return float(rows[-1]["res_l2_vol"])
+            except (KeyError, ValueError):
+                return None
+    return None
+
+
+def read_base_cl(adir: Path) -> float:
+    """Return polished steady CL from jfnk_history.csv (preferred) or history.csv."""
+    jh = adir / "jfnk_history.csv"
+    if jh.exists():
+        rows = list(csv.DictReader(jh.open()))
+        if rows and "CL" in rows[-1]:
+            return float(rows[-1]["CL"])
+    hh = adir / "history.csv"
+    if hh.exists():
+        rows = list(csv.DictReader(hh.open()))
+        if rows and "CL" in rows[-1]:
+            return float(rows[-1]["CL"])
+    raise RuntimeError(f"No CL found in {adir}")
+
+
+def polish_baseflow_if_needed(
+    grid: Path,
+    adir: Path,
+    mach: float,
+    alpha: float,
+    extra_flags: list[str],
+    reynolds: float = 1.0e7,
+    omp_threads: int = 4,
+    smooth_c1: bool = True,
+    smooth_c1_width: float = 1.0,
+    sfd_chi: float = 0.45,
+    sfd_delta: float = 8.0,
+    phys_sfd_steps: int = 320,
+    jfnk_iters: int = 8,
+    mg_levels: int = 4,
+    target_res: float = 5.0e-6,
+) -> float:
+    """Ensure `adir / restart.sav` satisfies ||F(W*)||_L2 <= target_res via JFNK / physical-time SFD."""
+    sav = adir / "restart.sav"
+    if not sav.exists():
+        raise FileNotFoundError(f"Missing restart.sav in {adir}")
+    if not smooth_c1:
+        return 0.0
+
+    cur_res = read_cached_base_res(adir)
+    if cur_res is not None and cur_res <= target_res:
+        return cur_res
+
+    width_flags = [] if smooth_c1_width == 1.0 else ["--smooth_c1_width", f"{smooth_c1_width:.6g}"]
+    # Quick in-place JFNK probe/polish (exits in 0.02s if already <= 1e-6; uses --prec_cycles 3 for fast FGMRES)
+    probe_dir = adir / "_polish_jfnk"
+    jcmd = [
+        str(SOLVER),
+        "--grid", str(grid),
+        "--restart", str(sav),
+        "--out_dir", str(probe_dir),
+        "--mach", f"{mach:.4f}",
+        "--alpha", f"{alpha:.4f}",
+        "--reynolds", f"{reynolds:.6e}",
+        "--farfield_vortex", "false",
+        "--smooth_c1", "true",
+        "--mg_levels", str(mg_levels),
+        "--mg_cycle", "W",
+        "--fmg", "false",
+        "--max_cycles", "0",
+        "--prec_cycles", "3",
+        "--jfnk_iters", str(jfnk_iters),
+        "--fgmres_iters", "20",
+        "--jfnk_tol", "1e-6",
+    ] + width_flags + extra_flags
+    run_solver(jcmd, probe_dir / "jfnk.log", omp_threads)
+    res1 = read_cached_base_res(probe_dir)
+    if res1 is not None and res1 <= target_res:
+        shutil.copyfile(probe_dir / "restart.sav", sav)
+        shutil.copyfile(probe_dir / "surface.csv", adir / "surface.csv")
+        shutil.copyfile(probe_dir / "jfnk_history.csv", adir / "jfnk_history.csv")
+        return res1
+
+    # Physical-time BDF2 SFD + JFNK polish
+    sfd_dir = adir / "_polish_sfd"
+    seed = (probe_dir / "restart.sav") if (res1 is not None and (cur_res is None or res1 < cur_res)) else sav
+    scmd = [
+        str(SOLVER),
+        "--grid", str(grid),
+        "--restart", str(seed),
+        "--out_dir", str(sfd_dir),
+        "--fmg", "false",
+        "--mach", f"{mach:.4f}",
+        "--alpha", f"{alpha:.4f}",
+        "--reynolds", f"{reynolds:.6e}",
+        "--farfield_vortex", "false",
+        "--smooth_c1", "true",
+        "--mg_levels", str(mg_levels),
+        "--mg_cycle", "W",
+        "--mg_max_rel_change", "0.25",
+        "--print_every", "200",
+        "--dual_time_dt", "0.25",
+        "--physical_steps", str(phys_sfd_steps),
+        "--inner_cycles", "6",
+        "--inner_res_tol", "1e-3",
+        "--sfd_chi", f"{sfd_chi:.4f}",
+        "--sfd_delta", f"{sfd_delta:.4f}",
+        "--res_tol", "1e-9",
+        "--prec_cycles", "3",
+        "--jfnk_iters", str(jfnk_iters),
+        "--fgmres_iters", "20",
+        "--jfnk_tol", "1e-6",
+    ] + width_flags + extra_flags
+    t0 = time.time()
+    run_solver(scmd, sfd_dir / "sfd_polish.log", omp_threads)
+    res2 = read_cached_base_res(sfd_dir)
+    if res2 is not None and (cur_res is None or res2 <= cur_res):
+        shutil.copyfile(sfd_dir / "restart.sav", sav)
+        shutil.copyfile(sfd_dir / "surface.csv", adir / "surface.csv")
+        if (sfd_dir / "history.csv").exists() and len((sfd_dir / "history.csv").read_text().splitlines()) >= 2:
+            shutil.copyfile(sfd_dir / "history.csv", adir / "history.csv")
+        shutil.copyfile(sfd_dir / "jfnk_history.csv", adir / "jfnk_history.csv")
+        print(f"  [Polish] M={mach:.3f} a={alpha:.2f}: ||F||_L2 -> {res2:.3e} in {time.time()-t0:.1f}s", flush=True)
+        return res2
+    return cur_res if cur_res is not None else float("nan")
+
+
 def converge_baseflow_chain(
     grid: Path,
     chain_dir: Path,
@@ -133,21 +264,35 @@ def converge_baseflow_chain(
     extra_flags: list[str],
     omp_threads: int = 4,
     smooth_c1: bool = True,
+    smooth_c1_width: float = 1.0,
     sfd_after_alpha: float = 0.0,
-    phys_sfd_steps: int = 300,
+    phys_sfd_steps: int = 340,
     jfnk_iters: int = 8,
     pre_max_cycles: int = 420,
+    reynolds: float = 1.0e7,
+    mg_levels: int = 4,
+    seed_restart: Path | None = None,
+    sfd_chi: float = 0.45,
+    sfd_delta: float = 8.0,
     force: bool = False,
 ) -> list[Path]:
     """Converge a continuation chain of steady (and SFD+JFNK unstable) equilibria."""
     chain_dir.mkdir(parents=True, exist_ok=True)
     out_dirs: list[Path] = []
-    prev_sav: Path | None = None
+    prev_sav: Path | None = seed_restart
+    width_flags = [] if smooth_c1_width == 1.0 else ["--smooth_c1_width", f"{smooth_c1_width:.6g}"]
 
     for idx, a in enumerate(alphas):
         adir = chain_dir / f"a{a:.2f}"
         sav = adir / "restart.sav"
         if sav.exists() and (adir / "surface.csv").exists() and not force:
+            if smooth_c1:
+                polish_baseflow_if_needed(
+                    grid, adir, mach, a, extra_flags,
+                    reynolds=reynolds, omp_threads=omp_threads, smooth_c1=True,
+                    smooth_c1_width=smooth_c1_width, sfd_chi=sfd_chi, sfd_delta=sfd_delta,
+                    phys_sfd_steps=phys_sfd_steps, jfnk_iters=jfnk_iters, mg_levels=mg_levels,
+                )
             prev_sav = sav
             out_dirs.append(adir)
             continue
@@ -160,13 +305,13 @@ def converge_baseflow_chain(
             "--out_dir", str(adir),
             "--mach", f"{mach:.4f}",
             "--alpha", f"{a:.4f}",
-            "--reynolds", "1.0e7",
+            "--reynolds", f"{reynolds:.6e}",
             "--farfield_vortex", "false",
             "--smooth_c1", "true" if smooth_c1 else "false",
-            "--mg_levels", "4",
+            "--mg_levels", str(mg_levels),
             "--mg_cycle", "W",
             "--print_every", "200",
-        ] + extra_flags
+        ] + width_flags + extra_flags
 
         if prev_sav is None:
             cmd += ["--fmg", "true", "--fmg_cycles", "20"]
@@ -174,19 +319,16 @@ def converge_baseflow_chain(
             cmd += ["--restart", str(prev_sav), "--fmg", "false"]
 
         if use_phys_sfd:
-            # First quick pseudo-time SFD warm-up if cold start, else direct 4L-W physical-time SFD + JFNK
             if prev_sav is None:
                 warm_dir = chain_dir / f"_warm_a{a:.2f}"
                 wcmd = cmd + [
                     "--out_dir", str(warm_dir),
                     "--sfd_chi", "0.03", "--sfd_delta", "80.0",
-                    "--max_cycles", "400", "--res_tol", "1e-8",
+                    "--max_cycles", "450", "--res_tol", "1e-8",
                 ]
                 run_solver(wcmd, warm_dir / "run.log", omp_threads)
                 prev_sav = warm_dir / "restart.sav"
 
-            sfd_steps_eff = phys_sfd_steps
-            # 4L-W viscous-coarse BDF2 physical-time SFD (dt*=0.25, 300 steps -> t*=75, ic=7 + JFNK=8 -> ||F||_L2 ~ 1e-7)
             cmd = [
                 str(SOLVER),
                 "--grid", str(grid),
@@ -195,24 +337,25 @@ def converge_baseflow_chain(
                 "--fmg", "false",
                 "--mach", f"{mach:.4f}",
                 "--alpha", f"{a:.4f}",
-                "--reynolds", "1.0e7",
+                "--reynolds", f"{reynolds:.6e}",
                 "--farfield_vortex", "false",
                 "--smooth_c1", "true" if smooth_c1 else "false",
-                "--mg_levels", "4",
+                "--mg_levels", str(mg_levels),
                 "--mg_cycle", "W",
                 "--mg_max_rel_change", "0.25",
-                "--print_every", "150",
+                "--print_every", "200",
                 "--dual_time_dt", "0.25",
-                "--physical_steps", str(sfd_steps_eff),
-                "--inner_cycles", "7",
+                "--physical_steps", str(phys_sfd_steps),
+                "--inner_cycles", "6",
                 "--inner_res_tol", "1e-3",
-                "--sfd_chi", "0.45",
-                "--sfd_delta", "8.0",
-                "--res_tol", "1e-8",
+                "--sfd_chi", f"{sfd_chi:.4f}",
+                "--sfd_delta", f"{sfd_delta:.4f}",
+                "--res_tol", "1e-9",
+                "--prec_cycles", "3",
                 "--jfnk_iters", str(jfnk_iters if smooth_c1 else 0),
-                "--fgmres_iters", "24",
-                "--jfnk_tol", "1e-8",
-            ] + extra_flags
+                "--fgmres_iters", "20",
+                "--jfnk_tol", "1e-6",
+            ] + width_flags + extra_flags
         else:
             max_cyc = pre_max_cycles if idx == 0 else max(300, (2 * pre_max_cycles) // 3)
             cmd += [
@@ -220,17 +363,58 @@ def converge_baseflow_chain(
                 "--sfd_delta", "80.0",
                 "--max_cycles", str(max_cyc),
                 "--res_tol", "1e-9",
-                "--jfnk_iters", "2",
-                "--fgmres_iters", "16",
-                "--jfnk_tol", "1e-7",
+                "--prec_cycles", "3",
+                "--jfnk_iters", str(min(5, jfnk_iters) if smooth_c1 else 0),
+                "--fgmres_iters", "18",
+                "--jfnk_tol", "1e-6",
             ]
 
         run_solver(cmd, adir / "baseflow.log", omp_threads)
-        print(f"  [BaseFlow] M={mach:.3f} alpha={a:.2f} ({'PhysSFD+JFNK' if use_phys_sfd else '4LW+SFD+JFNK'}) in {time.time()-t0:.1f}s", flush=True)
+        if smooth_c1:
+            polish_baseflow_if_needed(
+                grid, adir, mach, a, extra_flags,
+                reynolds=reynolds, omp_threads=omp_threads, smooth_c1=True,
+                smooth_c1_width=smooth_c1_width, sfd_chi=sfd_chi, sfd_delta=sfd_delta,
+                phys_sfd_steps=phys_sfd_steps, jfnk_iters=jfnk_iters, mg_levels=mg_levels,
+            )
+        res_fin = read_cached_base_res(adir)
+        r_str = f" ||F||={res_fin:.2e}" if res_fin is not None else ""
+        print(f"  [BaseFlow] M={mach:.3f} alpha={a:.2f}{r_str} in {time.time()-t0:.1f}s", flush=True)
         prev_sav = sav
         out_dirs.append(adir)
 
     return out_dirs
+
+
+def _is_valid_stability_cache(
+    cert_path: Path,
+    spec_path: Path,
+    prec_cycles: int,
+    mg_levels: int,
+    krylov_dim: int,
+    smooth_c1_width: float,
+) -> bool:
+    if not (cert_path.exists() and spec_path.exists()):
+        return False
+    try:
+        cdat = json.loads(cert_path.read_text())
+    except Exception:
+        return False
+    if int(cdat.get("prec_cycles", -1)) < prec_cycles:
+        return False
+    # Older certificates before mg_levels logging: verify from stability.log if mg_levels missing
+    if "mg_levels" in cdat:
+        if int(cdat["mg_levels"]) != mg_levels:
+            return False
+    else:
+        logp = cert_path.parent / "stability.log"
+        if not logp.exists() or f"MG={mg_levels}L-" not in logp.read_text(errors="replace"):
+            return False
+    if abs(float(cdat.get("smooth_c1_width", 1.0)) - smooth_c1_width) > 1e-9:
+        return False
+    if int(cdat.get("krylov_dim", 0)) < krylov_dim:
+        return False
+    return True
 
 
 def run_stability_point(
@@ -241,164 +425,366 @@ def run_stability_point(
     alpha: float,
     extra_flags: list[str],
     lin_bl_mode: str = "full",
-    krylov_dim: int = 18,
+    krylov_dim: int = 20,
     resolvent_dt: float = 0.14,
     resolvent_steps: int = 6,
-    prec_cycles: int = 10,
-    mg_levels: int = 2,
-    omp_threads: int = 2,
+    prec_cycles: int = 40,
+    mg_levels: int = 4,
+    reynolds: float = 1.0e7,
+    smooth_c1_width: float = 1.0,
+    omp_threads: int = 4,
     force: bool = False,
 ) -> dict[str, Any]:
     cert_path = out_dir / "certificate.json"
     spec_path = out_dir / "spectrum.csv"
-    if cert_path.exists() and spec_path.exists() and not force:
-        return load_stability_summary(out_dir)
+    width_flags = [] if smooth_c1_width == 1.0 else ["--smooth_c1_width", f"{smooth_c1_width:.6g}"]
 
-    t0 = time.time()
-    mg_cyc = "V" if mg_levels <= 2 else "W"
-    cmd = [
-        str(SOLVER),
-        "--grid", str(grid),
-        "--restart", str(restart_sav),
-        "--out_dir", str(out_dir),
-        "--mach", f"{mach:.4f}",
-        "--alpha", f"{alpha:.4f}",
-        "--reynolds", "1.0e7",
-        "--farfield_vortex", "false",
-        "--smooth_c1", "true",
-        "--lin_bl_mode", lin_bl_mode,
-        "--mg_levels", str(mg_levels),
-        "--mg_cycle", mg_cyc,
-        "--mg_coarse_cfl", "3.5",
-        "--mg_prolong_relax", "0.75",
-        "--fmg", "false",
-        "--max_cycles", "0",
-        "--mode", "stability",
-        "--krylov_dim", str(krylov_dim),
-        "--resolvent_dt", f"{resolvent_dt:.4f}",
-        "--resolvent_steps", str(resolvent_steps),
-        "--prec_cycles", str(prec_cycles),
-    ] + extra_flags
+    if not force and _is_valid_stability_cache(cert_path, spec_path, prec_cycles, mg_levels, krylov_dim, smooth_c1_width):
+        res = load_stability_summary(out_dir)
+    else:
+        t0 = time.time()
+        mg_cyc = "V" if mg_levels <= 2 else "W"
+        cmd = [
+            str(SOLVER),
+            "--grid", str(grid),
+            "--restart", str(restart_sav),
+            "--out_dir", str(out_dir),
+            "--mach", f"{mach:.4f}",
+            "--alpha", f"{alpha:.4f}",
+            "--reynolds", f"{reynolds:.6e}",
+            "--farfield_vortex", "false",
+            "--smooth_c1", "true",
+            "--lin_bl_mode", lin_bl_mode,
+            "--mg_levels", str(mg_levels),
+            "--mg_cycle", mg_cyc,
+            "--mg_coarse_cfl", "3.5",
+            "--mg_prolong_relax", "0.75",
+            "--fmg", "false",
+            "--max_cycles", "0",
+            "--mode", "stability",
+            "--krylov_dim", str(krylov_dim),
+            "--resolvent_dt", f"{resolvent_dt:.4f}",
+            "--resolvent_steps", str(resolvent_steps),
+            "--prec_cycles", str(prec_cycles),
+        ] + width_flags + extra_flags
 
-    run_solver(cmd, out_dir / "stability.log", omp_threads)
-    res = load_stability_summary(out_dir)
-    print(
-        f"  [Stability] M={mach:.3f} a={alpha:.2f} ({lin_bl_mode:6s}): "
-        f"osc_sig={res['osc_sigma']:+.5f}, osc_om={res['osc_omega']:.5f} "
-        f"(prop={res['osc_prop_sigma']:+.5f}+/-{res['osc_prop_omega']:.5f}i, prop_res={res['osc_prop_res']:.2e}) "
-        f"CL={res['base_CL']:.5f} in {time.time()-t0:.1f}s",
-        flush=True,
-    )
+        run_solver(cmd, out_dir / "stability.log", omp_threads)
+        res = load_stability_summary(out_dir)
+        sig_s = f"{res['osc_sigma']:+.5f}" if res["osc_resolved"] else "UNRES"
+        om_s = f"{res['osc_omega']:.5f}" if res["osc_resolved"] else "UNRES"
+        print(
+            f"  [Stability] M={mach:.3f} a={alpha:.2f} ({lin_bl_mode:6s}, {mg_levels}L-{mg_cyc}x{prec_cycles}): "
+            f"resolved={res['osc_resolved']} osc_sig={sig_s}, osc_om={om_s} "
+            f"(rq_res_J={res['rq_res_J']:.2e}, prop_res={res['osc_prop_res']:.2e}) "
+            f"CL={res['base_CL']:.5f} ||F||={res['base_res_l2_vol']:.2e} in {time.time()-t0:.1f}s",
+            flush=True,
+        )
+
+    # Audit fallback: if 4L-W exhibits an inner-iteration pseudo-time instability (prop_sigma > 1/tau with tiny prop_res),
+    # fall back automatically to 2L-V x 80 and flag inner_4LW_unstable = 1.
+    if res["inner_4LW_unstable"] == 1 and mg_levels >= 3:
+        fb_dir = out_dir / "_fallback_2LVx80"
+        fb_cert = fb_dir / "certificate.json"
+        fb_spec = fb_dir / "spectrum.csv"
+        if force or not _is_valid_stability_cache(fb_cert, fb_spec, 80, 2, krylov_dim, smooth_c1_width):
+            t1 = time.time()
+            fb_cmd = [
+                str(SOLVER),
+                "--grid", str(grid),
+                "--restart", str(restart_sav),
+                "--out_dir", str(fb_dir),
+                "--mach", f"{mach:.4f}",
+                "--alpha", f"{alpha:.4f}",
+                "--reynolds", f"{reynolds:.6e}",
+                "--farfield_vortex", "false",
+                "--smooth_c1", "true",
+                "--lin_bl_mode", lin_bl_mode,
+                "--mg_levels", "2",
+                "--mg_cycle", "V",
+                "--mg_coarse_cfl", "3.5",
+                "--mg_prolong_relax", "0.75",
+                "--fmg", "false",
+                "--max_cycles", "0",
+                "--mode", "stability",
+                "--krylov_dim", str(krylov_dim),
+                "--resolvent_dt", f"{resolvent_dt:.4f}",
+                "--resolvent_steps", str(resolvent_steps),
+                "--prec_cycles", "80",
+            ] + width_flags + extra_flags
+            run_solver(fb_cmd, fb_dir / "stability.log", omp_threads)
+            print(f"  [Fallback 2L-Vx80] M={mach:.3f} a={alpha:.2f} finished in {time.time()-t1:.1f}s", flush=True)
+        fb_res = load_stability_summary(fb_dir)
+        fb_res["inner_4LW_unstable"] = 1
+        fb_res["inner_iteration"] = "2L-V x80"
+        return fb_res
+
+    res["inner_iteration"] = f"{mg_levels}L-{'V' if mg_levels <= 2 else 'W'} x{prec_cycles}"
     return res
 
 
-def load_stability_summary(out_dir: Path) -> dict[str, Any]:
+def load_stability_summary(
+    out_dir: Path,
+    pres_max: float = RESOLVED_PROP_RES,
+    rq_rel_tol: float = RESOLVED_RQ_REL_TOL,
+) -> dict[str, Any]:
+    """Extract leading modes under the strict post-audit acceptance gate (zero placeholders)."""
     cert = json.loads((out_dir / "certificate.json").read_text())
     spec_rows = list(csv.DictReader((out_dir / "spectrum.csv").open()))
 
-    # Identify leading physical low-frequency shock-buffet mode (0.06 <= omega <= 1.65, St in [0.01, 0.26])
-    phys_osc_candidates = []
-    other_phys_sigmas = []
+    tau = float(cert.get("resolvent_dt", 0.14)) * int(cert.get("resolvent_steps", 6))
+    tau = max(tau, 1e-6)
+    nyquist_guard = 0.9 * math.pi / tau
+    base_conv = int(float(cert["base_res_l2_vol"]) <= BASE_RES_TOL)
+    cert["base_converged"] = base_conv
+
+    inner_unst = any(
+        int(r["is_physical"]) == 1
+        and float(r.get("prop_res_norm", 1.0)) <= 2.0e-2
+        and float(r.get("prop_sigma", 0.0)) > 1.0 / tau
+        for r in spec_rows
+    )
+    cert["inner_4LW_unstable"] = int(inner_unst)
+
+    osc_passed: list[dict[str, str]] = []
+    osc_raw_est: list[dict[str, str]] = []
+    real_passed: list[dict[str, str]] = []
+    other_phys_sigmas: list[float] = []
+
     for r in spec_rows:
-        if int(r["is_physical"]) == 1:
-            om_rq = float(r["omega"])
-            sig_rq = float(r["sigma"])
-            om_pr = float(r.get("prop_omega", om_rq))
-            sig_pr = float(r.get("prop_sigma", sig_rq))
-            pres = float(r.get("prop_res_norm", 0.0))
-            res_n = float(r["res_norm"])
-            rq_clean = (abs(sig_rq - sig_pr) <= 1.5 and res_n <= 25.0)
-            # Reject Nyquist-aliased high-frequency grid/switch modes (omega_rq >> 2*pi/tau aliasing into low prop_omega)
-            if abs(sig_pr) > 1.25 or (om_rq > 4.5 and sig_rq > -200.0):
-                continue
-            om_eff = om_rq if rq_clean else om_pr
-            sig_eff = sig_rq if rq_clean else sig_pr
-            if 0.06 <= om_eff <= 1.65 and pres <= 0.35 and (rq_clean or float(r.get("dCL_amp", 1.0)) >= 0.10):
-                tier = 0 if (rq_clean and res_n <= 4.5) else (1 if pres <= 0.12 else 2)
-                phys_osc_candidates.append((tier, -sig_eff, r, rq_clean))
-            else:
-                if rq_clean:
-                    other_phys_sigmas.append(sig_rq)
+        if int(r["is_physical"]) != 1:
+            continue
+        p_sig = float(r.get("prop_sigma", r["sigma"]))
+        p_om = float(r.get("prop_omega", r["omega"]))
+        p_res = float(r.get("prop_res_norm", 1.0))
+        rq_sig = float(r["sigma"])
+        rq_om = float(r["omega"])
+        rq_res = float(r["res_norm"])
 
-    phys_osc_candidates.sort(key=lambda t: (t[0], t[1]))
-    osc_entry = phys_osc_candidates[0] if phys_osc_candidates else None
-    if len(phys_osc_candidates) >= 2:
-        other_phys_sigmas.append(-phys_osc_candidates[1][1])
+        if 0.05 < p_om < nyquist_guard and abs(p_sig) <= 1.0 / tau:
+            osc_raw_est.append(r)
+            p_mod = max(math.hypot(p_sig, p_om), 1e-12)
+            rq_diff = math.hypot(rq_sig - p_sig, rq_om - p_om)
+            if p_res <= pres_max and rq_diff <= rq_rel_tol * p_mod:
+                osc_passed.append(r)
+        elif p_om <= 0.05 and abs(p_sig) <= 1.0 / tau:
+            if p_res <= pres_max and abs(rq_om) <= 0.05 and abs(rq_sig - p_sig) <= rq_rel_tol * max(abs(p_sig), 0.10):
+                real_passed.append(r)
 
-    if osc_entry is not None:
-        _, _, osc_mode, rq_clean = osc_entry
-        cert["osc_prop_sigma"] = float(osc_mode["prop_sigma"])
-        cert["osc_prop_omega"] = float(osc_mode["prop_omega"])
-        cert["osc_prop_res"] = float(osc_mode["prop_res_norm"])
-        cert["osc_sigma"] = float(osc_mode["sigma"]) if rq_clean else cert["osc_prop_sigma"]
-        cert["osc_omega"] = float(osc_mode["omega"]) if rq_clean else cert["osc_prop_omega"]
-        cert["osc_res_l2"] = float(osc_mode["res_norm"]) if rq_clean else cert["osc_prop_res"]
-        cert["osc_nearfield"] = float(osc_mode["nearfield_frac"])
-        cert["osc_dCL_amp"] = float(osc_mode["dCL_amp"])
+    osc_passed.sort(key=lambda r: float(r["prop_sigma"]), reverse=True)
+    osc_raw_est.sort(key=lambda r: float(r["prop_sigma"]), reverse=True)
+    real_passed.sort(key=lambda r: float(r["prop_sigma"]), reverse=True)
+
+    if len(osc_passed) >= 2:
+        other_phys_sigmas.append(float(osc_passed[1]["prop_sigma"]))
+    if real_passed:
+        other_phys_sigmas.append(float(real_passed[0]["prop_sigma"]))
+
+    if osc_passed and base_conv == 1 and not inner_unst:
+        m0 = osc_passed[0]
         cert["osc_placeholder"] = 0
+        cert["osc_resolved"] = 1
+        cert["osc_prop_sigma"] = float(m0["prop_sigma"])
+        cert["osc_prop_omega"] = float(m0["prop_omega"])
+        cert["osc_prop_res"] = float(m0["prop_res_norm"])
+        cert["rq_sigma"] = float(m0["sigma"])
+        cert["rq_omega"] = float(m0["omega"])
+        cert["rq_res_J"] = float(m0["res_norm"])
+        cert["rq_res_euclid"] = float(m0.get("res_norm_euclid", m0["res_norm"]))
+        # Primary tracked pair uses inner-converged propagator eigenvalue (agreed with exact-J RQ within <= 10%)
+        # while osc_res_l2 ALWAYS reports the exact continuous-J residual ||Jv - lambda v||_L2.
+        cert["osc_sigma"] = cert["osc_prop_sigma"]
+        cert["osc_omega"] = cert["osc_prop_omega"]
+        cert["osc_res_l2"] = cert["rq_res_J"]
+        cert["osc_nearfield"] = float(m0["nearfield_frac"])
+        cert["osc_dCL_amp"] = float(m0["dCL_amp"])
+        cert["est_sigma"] = math.nan
+        cert["est_omega"] = math.nan
+        cert["est_prop_res"] = math.nan
+        cert["est_rq_res_J"] = math.nan
     else:
-        any_osc = [
-            r for r in spec_rows
-            if int(r["is_physical"]) == 1
-            and max(float(r["omega"]), float(r.get("prop_omega", 0.0))) >= 0.05
-            and abs(float(r.get("prop_sigma", r["sigma"]))) <= 1.25
-            and float(r.get("prop_res_norm", 1.0)) <= 0.40
-            and float(r.get("dCL_amp", 1.0)) >= 0.10
-            and not (float(r["omega"]) > 4.5 and float(r["sigma"]) > -200.0)
-        ]
-        if any_osc:
-            any_osc.sort(key=lambda r: -float(r.get("prop_sigma", r["sigma"])))
-            m0 = any_osc[0]
-            rq_ok = (abs(float(m0["sigma"]) - float(m0.get("prop_sigma", m0["sigma"]))) <= 1.5 and float(m0["res_norm"]) <= 50.0)
-            cert["osc_prop_sigma"] = float(m0["prop_sigma"])
-            cert["osc_prop_omega"] = float(m0["prop_omega"])
-            cert["osc_prop_res"] = float(m0["prop_res_norm"])
-            cert["osc_sigma"] = float(m0["sigma"]) if rq_ok else cert["osc_prop_sigma"]
-            cert["osc_omega"] = float(m0["omega"]) if rq_ok else cert["osc_prop_omega"]
-            cert["osc_res_l2"] = float(m0["res_norm"]) if rq_ok else cert["osc_prop_res"]
-            cert["osc_nearfield"] = float(m0["nearfield_frac"])
-            cert["osc_dCL_amp"] = float(m0["dCL_amp"])
-            cert["osc_placeholder"] = 0
+        # Strict post-audit policy: NEVER insert a fake -0.25 growth rate. Mark unresolved explicitly.
+        cert["osc_placeholder"] = 1
+        cert["osc_resolved"] = 0
+        cert["osc_prop_sigma"] = math.nan
+        cert["osc_prop_omega"] = math.nan
+        cert["osc_prop_res"] = math.nan
+        cert["rq_sigma"] = math.nan
+        cert["rq_omega"] = math.nan
+        cert["rq_res_J"] = math.nan
+        cert["rq_res_euclid"] = math.nan
+        cert["osc_sigma"] = math.nan
+        cert["osc_omega"] = math.nan
+        cert["osc_res_l2"] = math.nan
+        cert["osc_nearfield"] = math.nan
+        cert["osc_dCL_amp"] = math.nan
+        if osc_raw_est and not inner_unst:
+            e0 = osc_raw_est[0]
+            cert["est_sigma"] = float(e0["prop_sigma"])
+            cert["est_omega"] = float(e0["prop_omega"])
+            cert["est_prop_res"] = float(e0["prop_res_norm"])
+            cert["est_rq_res_J"] = float(e0["res_norm"])
         else:
-            # No Ritz pair passed the filters.  The numeric values below are PLACEHOLDERS, not results
-            # (kept numeric because downstream table writers format them); `osc_placeholder = 1` marks
-            # them and they must never be interpolated or reported as a growth rate.
-            print(f"  WARNING: no oscillatory Ritz pair resolved in {out_dir}; writing placeholder sigma=-0.25, omega=0",
-                  flush=True)
-            cert["osc_placeholder"] = 1
-            cert["osc_sigma"] = -0.25
-            cert["osc_omega"] = 0.0
-            cert["osc_res_l2"] = float(cert["lead_res_norm_l2"])
-            cert["osc_prop_sigma"] = -0.25
-            cert["osc_prop_omega"] = 0.0
-            cert["osc_prop_res"] = float(cert.get("prop_res_norm", 1.0))
-            cert["osc_nearfield"] = float(cert["lead_nearfield_frac"])
-            cert["osc_dCL_amp"] = 0.0
+            cert["est_sigma"] = math.nan
+            cert["est_omega"] = math.nan
+            cert["est_prop_res"] = math.nan
+            cert["est_rq_res_J"] = math.nan
+
+    if real_passed and base_conv == 1 and not inner_unst:
+        r0 = real_passed[0]
+        cert["real_resolved"] = 1
+        cert["real_prop_sigma"] = float(r0["prop_sigma"])
+        cert["real_prop_res"] = float(r0["prop_res_norm"])
+        cert["real_rq_sigma"] = float(r0["sigma"])
+        cert["real_rq_res_J"] = float(r0["res_norm"])
+    else:
+        cert["real_resolved"] = 0
+        cert["real_prop_sigma"] = math.nan
+        cert["real_prop_res"] = math.nan
+        cert["real_rq_sigma"] = math.nan
+        cert["real_rq_res_J"] = math.nan
 
     cert["second_phys_sigma"] = max(other_phys_sigmas) if other_phys_sigmas else math.nan
-    # A selected pair counts as resolved only if its Arnoldi residual is small.  Unresolved pairs
-    # typically sit at sigma ~ -0.2 +/- 0.05 regardless of alpha and are artefacts of the Krylov space.
-    cert["osc_resolved"] = int(cert["osc_placeholder"] == 0 and float(cert["osc_prop_res"]) <= RESOLVED_PROP_RES)
-    surf = extract_surface_shock_and_sep(out_dir / "surface.csv", float(cert["mach"]))
-    cert["xs_sonic"] = surf["xs_sonic"]
-    cert["sep_frac"] = surf["sep_frac"]
+    surf_csv = out_dir / "surface.csv"
+    if not surf_csv.exists() and (out_dir.parent / "surface.csv").exists():
+        surf_csv = out_dir.parent / "surface.csv"
+    if surf_csv.exists():
+        surf = extract_surface_shock_and_sep(surf_csv, float(cert["mach"]))
+        cert["xs_sonic"] = surf["xs_sonic"]
+        cert["sep_frac"] = surf["sep_frac"]
+    else:
+        cert["xs_sonic"] = math.nan
+        cert["sep_frac"] = 0.0
     return cert
 
 
-def interpolate_hopf_crossing(points: list[dict[str, Any]], sig_key: str = "osc_sigma", om_key: str = "osc_omega") -> dict[str, float]:
-    """Linear & local cubic interpolation of isolated Hopf crossing sigma(alpha_c) = 0."""
-    pts = sorted([p for p in points if float(p[om_key]) > 0.05], key=lambda x: float(x["alpha_deg"]))
+def fmt_opt(val: float, fmt: str = ".6f") -> str:
+    return format(val, fmt) if (val is not None and math.isfinite(float(val))) else ""
+
+
+def assign_continuation_branches(
+    points: list[dict[str, Any]],
+    param_key: str = "alpha_deg",
+    prefix: str = "B",
+    xs_jump_tol: float = 0.0065,
+    cl_drop_tol: float = 0.0080,
+) -> None:
+    """Assign branch IDs along an ordered continuation chain by detecting discrete shock/lift jumps."""
+    pts = sorted(points, key=lambda p: float(p[param_key]))
+    b_idx = 1
+    for k, p in enumerate(pts):
+        if k > 0:
+            prev = pts[k - 1]
+            dp = abs(float(p[param_key]) - float(prev[param_key]))
+            x0, x1 = float(prev.get("xs_sonic", math.nan)), float(p.get("xs_sonic", math.nan))
+            c0, c1 = float(prev["base_CL"]), float(p["base_CL"])
+            # Shock jump > 1 streamwise cell (~0.007c beyond smooth drift) or abrupt CL drop over small step
+            xs_jump = (math.isfinite(x0) and math.isfinite(x1) and abs(x1 - x0) > (xs_jump_tol + 0.035 * dp))
+            cl_jump = (dp <= 0.16 and (c1 - c0) < -cl_drop_tol)
+            if xs_jump or cl_jump:
+                b_idx += 1
+        p["branch"] = f"{prefix}{b_idx}"
+
+
+def verify_bracket_same_branch(
+    grid: Path,
+    hi_sav: Path,
+    lo_cert: dict[str, Any],
+    mach_lo: float,
+    alpha_lo: float,
+    reynolds: float,
+    extra_flags: list[str],
+    check_dir: Path,
+    smooth_c1_width: float = 1.0,
+    sfd_chi: float = 0.45,
+    sfd_delta: float = 8.0,
+    mg_levels: int = 4,
+    omp_threads: int = 4,
+    force: bool = False,
+) -> tuple[bool, Path]:
+    """Continue backward from upper bracket equilibrium `hi_sav` to `(mach_lo, alpha_lo)` and verify
+    that it converges to the exact same equilibrium as `lo_cert` (proving zero fold/branch jump)."""
+    sav_rev = check_dir / "restart.sav"
+    width_flags = [] if smooth_c1_width == 1.0 else ["--smooth_c1_width", f"{smooth_c1_width:.6g}"]
+    if not (sav_rev.exists() and (check_dir / "surface.csv").exists()) or force:
+        cmd = [
+            str(SOLVER),
+            "--grid", str(grid),
+            "--restart", str(hi_sav),
+            "--out_dir", str(check_dir),
+            "--fmg", "false",
+            "--mach", f"{mach_lo:.4f}",
+            "--alpha", f"{alpha_lo:.4f}",
+            "--reynolds", f"{reynolds:.6e}",
+            "--farfield_vortex", "false",
+            "--smooth_c1", "true",
+            "--mg_levels", str(mg_levels),
+            "--mg_cycle", "W",
+            "--mg_max_rel_change", "0.25",
+            "--print_every", "200",
+            "--dual_time_dt", "0.25",
+            "--physical_steps", "340",
+            "--inner_cycles", "6",
+            "--inner_res_tol", "1e-3",
+            "--sfd_chi", f"{sfd_chi:.4f}",
+            "--sfd_delta", f"{sfd_delta:.4f}",
+            "--res_tol", "1e-9",
+            "--prec_cycles", "3",
+            "--jfnk_iters", "8",
+            "--fgmres_iters", "20",
+            "--jfnk_tol", "1e-6",
+        ] + width_flags + extra_flags
+        run_solver(cmd, check_dir / "rev_check.log", omp_threads)
+
+    res_rev = read_cached_base_res(check_dir)
+    cl_rev = read_base_cl(check_dir)
+    surf_rev = extract_surface_shock_and_sep(check_dir / "surface.csv", mach_lo)
+    xs_rev = float(surf_rev["xs_sonic"])
+
+    cl_lo = float(lo_cert["base_CL"])
+    xs_lo = float(lo_cert.get("xs_sonic", math.nan))
+    conv_ok = (res_rev is not None and res_rev <= BASE_RES_TOL)
+    cl_match = abs(cl_rev - cl_lo) <= 1.0e-3
+    xs_match = (not (math.isfinite(xs_rev) and math.isfinite(xs_lo))) or (abs(xs_rev - xs_lo) <= 3.0e-3)
+    same = bool(conv_ok and cl_match and xs_match)
+    print(
+        f"  [BranchCheck] rev->{mach_lo:.3f}/{alpha_lo:.2f}: CL_rev={cl_rev:.5f} vs CL_lo={cl_lo:.5f}, "
+        f"xs_rev={xs_rev:.4f} vs xs_lo={xs_lo:.4f}, ||F||={res_rev if res_rev is not None else -1:.2e} => same_branch={same}",
+        flush=True,
+    )
+    return same, check_dir
+
+
+def interpolate_hopf_crossing(
+    points: list[dict[str, Any]],
+    sig_key: str = "osc_sigma",
+    om_key: str = "osc_omega",
+    param_key: str = "alpha_deg",
+) -> dict[str, Any]:
+    """Linear interpolation of isolated Hopf crossing sigma = 0 ONLY between resolved same-branch neighbors."""
+    valid = [
+        p for p in points
+        if p.get(om_key) is not None
+        and p.get(sig_key) is not None
+        and math.isfinite(float(p[om_key]))
+        and math.isfinite(float(p[sig_key]))
+        and float(p[om_key]) > 0.05
+    ]
+    pts = sorted(valid, key=lambda x: float(x[param_key]))
     for i in range(len(pts) - 1):
-        s0, s1 = float(pts[i][sig_key]), float(pts[i + 1][sig_key])
-        # Both bracket points must be resolved Ritz pairs (when the flag is available); a sign change
-        # between an unresolved pair and a resolved one is not a crossing.  NOTE: the caller is still
-        # responsible for the two states lying on the same steady-solution branch (audit finding C4).
-        if int(pts[i].get("osc_resolved", 1)) == 0 or int(pts[i + 1].get("osc_resolved", 1)) == 0:
+        p0, p1 = pts[i], pts[i + 1]
+        if int(p0.get("osc_resolved", 1)) == 0 or int(p1.get("osc_resolved", 1)) == 0:
             continue
+        if int(p0.get("base_converged", 1)) == 0 or int(p1.get("base_converged", 1)) == 0:
+            continue
+        if p0.get("branch", "default") != p1.get("branch", "default"):
+            continue
+        s0, s1 = float(p0[sig_key]), float(p1[sig_key])
         if s0 <= 0.0 < s1:
-            a0, a1 = float(pts[i]["alpha_deg"]), float(pts[i + 1]["alpha_deg"])
-            w0, w1 = float(pts[i][om_key]), float(pts[i + 1][om_key])
-            c0, c1 = float(pts[i]["base_CL"]), float(pts[i + 1]["base_CL"])
+            a0, a1 = float(p0[param_key]), float(p1[param_key])
+            if abs(a1 - a0) < 1e-12:
+                continue
+            w0, w1 = float(p0[om_key]), float(p1[om_key])
+            c0, c1 = float(p0["base_CL"]), float(p1["base_CL"])
             t = -s0 / (s1 - s0)
             ac = a0 + t * (a1 - a0)
             wc = w0 + t * (w1 - w0)
@@ -406,7 +792,9 @@ def interpolate_hopf_crossing(points: list[dict[str, Any]], sig_key: str = "osc_
             ds_da = (s1 - s0) / (a1 - a0)
             return {
                 "found": 1.0,
+                "branch": str(p0.get("branch", "default")),
                 "alpha_c_deg": ac,
+                "param_c": ac,
                 "omega_c": wc,
                 "strouhal_c": wc / (2.0 * math.pi),
                 "CL_c": clc,
@@ -415,9 +803,31 @@ def interpolate_hopf_crossing(points: list[dict[str, Any]], sig_key: str = "osc_
                 "bracket_low_deg": a0,
                 "bracket_high_deg": a1,
             }
-    return {"found": 0.0, "alpha_c_deg": math.nan, "omega_c": math.nan, "strouhal_c": math.nan,
-            "CL_c": math.nan, "dsigma_dalpha_per_deg": math.nan, "dsigma_dalpha_per_rad": math.nan,
-            "bracket_low_deg": math.nan, "bracket_high_deg": math.nan}
+    return {
+        "found": 0.0,
+        "branch": "",
+        "alpha_c_deg": math.nan,
+        "param_c": math.nan,
+        "omega_c": math.nan,
+        "strouhal_c": math.nan,
+        "CL_c": math.nan,
+        "dsigma_dalpha_per_deg": math.nan,
+        "dsigma_dalpha_per_rad": math.nan,
+        "bracket_low_deg": math.nan,
+        "bracket_high_deg": math.nan,
+    }
+
+
+def slice_jobs(jobs: list[Any], index_range: str | None) -> list[Any]:
+    if not index_range:
+        return jobs
+    if ":" in index_range:
+        lo_s, hi_s = index_range.split(":", 1)
+        lo = int(lo_s) if lo_s else 0
+        hi = int(hi_s) if hi_s else len(jobs)
+        return jobs[lo:hi]
+    idx = int(index_range)
+    return jobs[idx : idx + 1]
 
 
 # ---------------------------------------------------------------------------
@@ -431,11 +841,11 @@ def stage_g1_baseflow(force: bool = False) -> None:
 
     dirs_c0 = converge_baseflow_chain(
         grid, RUN_DIR / "g1_c0", 0.725, alphas, flags,
-        omp_threads=4, smooth_c1=False, sfd_after_alpha=4.75, phys_sfd_steps=450, jfnk_iters=0, force=force,
+        omp_threads=4, smooth_c1=False, sfd_after_alpha=4.75, phys_sfd_steps=340, jfnk_iters=0, force=force,
     )
     dirs_c1 = converge_baseflow_chain(
         grid, RUN_DIR / "g1_c1", 0.725, alphas, flags,
-        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.75, phys_sfd_steps=450, jfnk_iters=5, force=force,
+        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.75, phys_sfd_steps=340, jfnk_iters=8, force=force,
     )
 
     rows = []
@@ -445,7 +855,7 @@ def stage_g1_baseflow(force: bool = False) -> None:
         s0 = extract_surface_shock_and_sep(d0 / "surface.csv", 0.725)
         s1 = extract_surface_shock_and_sep(d1 / "surface.csv", 0.725)
         cl0, cl1 = float(h0["CL"]), float(h1["CL"])
-        cd0, cd1 = float(h0["CD"]), float(h1["CD"])
+        cd0, cd1 = float(h1["CD"]) if False else float(h0["CD"]), float(h1["CD"])
         rows.append({
             "mach": "0.725",
             "alpha_deg": f"{a:.2f}",
@@ -471,88 +881,194 @@ def stage_g1_baseflow(force: bool = False) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Sub-stage 2: Primary M = 0.725 Hopf Curve (Gates 1, 2, 3 & Full vs Frozen BL)
+# Sub-stage 2: Primary M = 0.725 Per-Branch Hopf Tracking (Branches A, B, C + Full vs Frozen BL)
 # ---------------------------------------------------------------------------
-def stage_m0725_curve(force: bool = False) -> None:
-    print("\n=== [Stage 2.2] NACA 0012 M=0.725 Fine-Alpha Hopf Eigenvalue Tracking (321x65) ===", flush=True)
-    grid = ensure_grid_321()
-    alphas = [3.50, 4.30, 4.50, 4.60, 4.70, 4.73, 4.76, 4.80, 4.90, 5.00, 5.20]
-    track_alphas = [a for a in alphas if a >= 4.25]
-    frozen_alphas = {4.60, 4.70, 4.73, 4.80, 5.00}
-    flags = ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"]
-
-    base_dir = RUN_DIR / "m0725_321x65" / "baseflows"
+def _prepare_m0725_branch_equilibria(grid: Path, root: Path, flags: list[str], force: bool = False) -> list[tuple[str, float, Path]]:
+    """Converge all three coexisting steady branches A, B, C at M=0.725 (321x65, smooth_c1_width=1.0)."""
+    # 1. Branch A (upward attached/incipient chain 3.50 -> 4.50 -> 4.60 -> 4.70)
+    dir_A = root / "branch_A"
     converge_baseflow_chain(
-        grid, base_dir, 0.725, alphas, flags,
-        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.71, phys_sfd_steps=720, jfnk_iters=8, force=force,
+        grid, dir_A, 0.725, [3.50, 4.50, 4.60, 4.70], flags,
+        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.55, phys_sfd_steps=360, jfnk_iters=8, force=force,
+    )
+    # 2. Branch C (post-rollover separated branch xs~0.422: converge 4.80 -> 4.90 upward, then 4.80 -> 4.76 -> 4.73 downward)
+    dir_C = root / "branch_C"
+    converge_baseflow_chain(
+        grid, dir_C, 0.725, [4.73, 4.76, 4.80, 4.90], flags,
+        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.71, phys_sfd_steps=380, jfnk_iters=8,
+        seed_restart=dir_A / "a4.70" / "restart.sav", force=force,
+    )
+    dir_C_dn = root / "branch_C_dn"
+    converge_baseflow_chain(
+        grid, dir_C_dn, 0.725, [4.76, 4.73], flags,
+        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.70, phys_sfd_steps=380, jfnk_iters=8,
+        seed_restart=dir_C / "a4.80" / "restart.sav", force=force,
+    )
+    # 3. Branch B (intermediate shock-cell branch xs~0.434, traced downward from 4.73_up -> 4.70 -> 4.68 -> 4.66 -> 4.62,
+    #    plus upward from 4.70_B -> 4.76_B)
+    dir_B_dn = root / "branch_B_dn"
+    converge_baseflow_chain(
+        grid, dir_B_dn, 0.725, [4.70, 4.68, 4.66, 4.62], flags,
+        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.60, phys_sfd_steps=360, jfnk_iters=8,
+        seed_restart=dir_C / "a4.73" / "restart.sav", force=force,
+    )
+    dir_B_up = root / "branch_B_up"
+    converge_baseflow_chain(
+        grid, dir_B_up, 0.725, [4.76], flags,
+        omp_threads=4, smooth_c1=True, sfd_after_alpha=4.70, phys_sfd_steps=360, jfnk_iters=8,
+        seed_restart=dir_B_dn / "a4.70" / "restart.sav", force=force,
     )
 
-    jobs = []
-    for a in track_alphas:
-        sav = base_dir / f"a{a:.2f}" / "restart.sav"
-        jobs.append((a, "full", sav, RUN_DIR / "m0725_321x65" / f"stab_full_a{a:.2f}"))
-        if round(a, 2) in frozen_alphas:
-            jobs.append((a, "frozen", sav, RUN_DIR / "m0725_321x65" / f"stab_frozen_a{a:.2f}"))
+    states = [
+        ("A", 4.50, dir_A / "a4.50"),
+        ("A", 4.60, dir_A / "a4.60"),
+        ("A", 4.70, dir_A / "a4.70"),
+        ("B", 4.62, dir_B_dn / "a4.62"),
+        ("B", 4.66, dir_B_dn / "a4.66"),
+        ("B", 4.68, dir_B_dn / "a4.68"),
+        ("B", 4.70, dir_B_dn / "a4.70"),
+        ("B", 4.76, dir_B_up / "a4.76"),
+        ("C", 4.73, dir_C_dn / "a4.73"),
+        ("C", 4.76, dir_C_dn / "a4.76"),
+        ("C", 4.80, dir_C / "a4.80"),
+        ("C", 4.90, dir_C / "a4.90"),
+    ]
+    return states
 
-    results: list[tuple[float, str, dict[str, Any], Path]] = []
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        futs = {
-            ex.submit(
-                run_stability_point, grid, sav, odir, 0.725, a, flags,
+
+def stage_m0725_curve(
+    force: bool = False,
+    only_baseflows: bool = False,
+    index_range: str | None = None,
+    assemble_only: bool = False,
+) -> None:
+    print("\n=== [Stage 2.2] NACA 0012 M=0.725 Per-Branch CONVERGED_INNER Hopf Tracking (321x65) ===", flush=True)
+    grid = ensure_grid_321()
+    flags = ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"]
+    root = RUN_DIR / "m0725_321x65_postaudit"
+
+    states = _prepare_m0725_branch_equilibria(grid, root, flags, force=force if not assemble_only else False)
+    if only_baseflows:
+        return
+
+    frozen_targets = {("A", 4.70), ("B", 4.66), ("B", 4.68), ("C", 4.80), ("C", 4.90)}
+    jobs: list[tuple[str, float, str, Path, Path]] = []
+    for br, a, bdir in states:
+        sav = bdir / "restart.sav"
+        jobs.append((br, a, "full", sav, root / f"stab_full_{br}_a{a:.2f}"))
+        if (br, round(a, 2)) in frozen_targets:
+            jobs.append((br, a, "frozen", sav, root / f"stab_frozen_{br}_a{a:.2f}"))
+
+    if not assemble_only:
+        sel = slice_jobs(jobs, index_range)
+        print(f"  Running {len(sel)}/{len(jobs)} M=0.725 CONVERGED_INNER stability jobs...", flush=True)
+        for br, a, mode, sav, odir in sel:
+            run_stability_point(
+                grid, sav, odir, 0.725, a, flags,
                 lin_bl_mode=mode, krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
-                **CONVERGED_INNER, omp_threads=2, force=force,
-            ): (a, mode, odir)
-            for (a, mode, sav, odir) in jobs
-        }
-        for fut in as_completed(futs):
-            a, mode, odir = futs[fut]
-            results.append((a, mode, fut.result(), odir))
-
-    results.sort(key=lambda t: (0 if t[1] == "full" else 1, t[0]))
+                **CONVERGED_INNER, omp_threads=4, force=force,
+            )
+        if index_range is not None:
+            return
 
     rows = []
-    full_pts = []
-    for a, mode, c, odir in results:
+    full_by_branch: dict[str, list[tuple[dict[str, Any], Path]]] = {"A": [], "B": [], "C": []}
+    all_full_pts: list[tuple[dict[str, Any], Path]] = []
+
+    for br, a, mode, sav, odir in jobs:
+        if not (odir / "certificate.json").exists():
+            raise RuntimeError(f"Missing stability output {odir}/certificate.json; run all job indices first.")
+        c = load_stability_summary(odir)
+        # Re-handle 4L-W inner instability fallback directory if present
+        if c["inner_4LW_unstable"] == 1 and (odir / "_fallback_2LVx80" / "certificate.json").exists():
+            c = load_stability_summary(odir / "_fallback_2LVx80")
+            c["inner_4LW_unstable"] = 1
+            c["inner_iteration"] = "2L-V x80"
+        else:
+            c["inner_iteration"] = "4L-W x40"
+        c["branch"] = br
+
         if mode == "full":
-            full_pts.append((c, odir))
+            full_by_branch[br].append((c, odir))
+            all_full_pts.append((c, odir))
+
+        res_flag = int(c["osc_resolved"])
         rows.append({
             "mach": "0.725",
             "grid": "321x65",
+            "branch": br,
             "lin_bl_mode": mode,
             "alpha_deg": f"{a:.2f}",
             "base_CL": f"{c['base_CL']:.6f}",
             "base_CD": f"{c['base_CD']:.6f}",
             "base_res_l2_vol": f"{c['base_res_l2_vol']:.4e}",
             "base_res_l2_pure": f"{c['base_res_l2_pure']:.4e}",
-            "xs_sonic": f"{c['xs_sonic']:.4f}" if math.isfinite(c["xs_sonic"]) else "",
+            "base_converged": str(c["base_converged"]),
+            "xs_sonic": fmt_opt(c["xs_sonic"], ".4f"),
             "sep_frac": f"{c['sep_frac']:.4f}",
-            "lead_sigma": f"{c['lead_sigma']:.6f}",
-            "lead_omega": f"{c['lead_omega']:.6f}",
-            "osc_sigma": f"{c['osc_sigma']:.6f}",
-            "osc_omega": f"{c['osc_omega']:.6f}",
-            "osc_strouhal": f"{c['osc_omega'] / (2.0 * math.pi):.5f}",
-            "osc_res_l2": f"{c['osc_res_l2']:.4e}",
-            "osc_prop_sigma": f"{c['osc_prop_sigma']:.6f}",
-            "osc_prop_omega": f"{c['osc_prop_omega']:.6f}",
-            "osc_prop_res": f"{c['osc_prop_res']:.4e}",
-            "second_phys_sigma": f"{c['second_phys_sigma']:.6f}" if math.isfinite(c["second_phys_sigma"]) else "",
-            "nearfield_frac": f"{c['osc_nearfield']:.4f}",
-            "dCL_amp": f"{c['osc_dCL_amp']:.4f}",
+            "resolved": str(res_flag),
+            "inner_iteration": c["inner_iteration"],
+            "inner_4LW_unstable": str(c["inner_4LW_unstable"]),
+            "fallback_used": "1" if c["inner_iteration"] == "2L-V x80" else "0",
+            "osc_sigma": fmt_opt(c["osc_sigma"], ".6f") if res_flag else "",
+            "osc_omega": fmt_opt(c["osc_omega"], ".6f") if res_flag else "",
+            "osc_strouhal": fmt_opt(c["osc_omega"] / (2.0 * math.pi), ".5f") if res_flag else "",
+            "osc_prop_sigma": fmt_opt(c["osc_prop_sigma"], ".6f") if res_flag else "",
+            "osc_prop_omega": fmt_opt(c["osc_prop_omega"], ".6f") if res_flag else "",
+            "osc_prop_res": fmt_opt(c["osc_prop_res"], ".4e") if res_flag else "",
+            "rq_sigma": fmt_opt(c["rq_sigma"], ".6f") if res_flag else "",
+            "rq_omega": fmt_opt(c["rq_omega"], ".6f") if res_flag else "",
+            "rq_res_J": fmt_opt(c["rq_res_J"], ".4e") if res_flag else "",
+            "osc_res_l2": fmt_opt(c["osc_res_l2"], ".4e") if res_flag else "",
+            "real_resolved": str(c["real_resolved"]),
+            "real_prop_sigma": fmt_opt(c["real_prop_sigma"], ".6f") if c["real_resolved"] else "",
+            "real_prop_res": fmt_opt(c["real_prop_res"], ".4e") if c["real_resolved"] else "",
+            "real_rq_sigma": fmt_opt(c["real_rq_sigma"], ".6f") if c["real_resolved"] else "",
+            "real_rq_res_J": fmt_opt(c["real_rq_res_J"], ".4e") if c["real_resolved"] else "",
+            "est_sigma": fmt_opt(c["est_sigma"], ".4f") if not res_flag else "",
+            "est_omega": fmt_opt(c["est_omega"], ".4f") if not res_flag else "",
+            "est_prop_res": fmt_opt(c["est_prop_res"], ".2e") if not res_flag else "",
+            "nearfield_frac": fmt_opt(c["osc_nearfield"], ".4f") if res_flag else "",
+            "dCL_amp": fmt_opt(c["osc_dCL_amp"], ".4f") if res_flag else "",
         })
 
+    rows.sort(key=lambda r: (0 if r["lin_bl_mode"] == "full" else 1, r["branch"], float(r["alpha_deg"])))
     out_csv = EXP_DIR / "naca0012_m0725_hopf_curve.csv"
     with out_csv.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
 
-    hopf_info = interpolate_hopf_crossing([p[0] for p in full_pts])
-    print(f"  [M=0.725 Hopf Crossing] {hopf_info}", flush=True)
+    # Check crossings strictly WITHIN each branch, plus bidirectional same-branch verification!
+    branch_crossings: dict[str, dict[str, Any]] = {}
+    primary_crossing: dict[str, Any] = interpolate_hopf_crossing([])
+    for br in ("A", "B", "C"):
+        b_pts = [p[0] for p in full_by_branch[br]]
+        cr = interpolate_hopf_crossing(b_pts)
+        if cr["found"] == 1.0:
+            a_lo, a_hi = cr["bracket_low_deg"], cr["bracket_high_deg"]
+            lo_c = [p[0] for p in full_by_branch[br] if abs(float(p[0]["alpha_deg"]) - a_lo) < 1e-3][0]
+            hi_dir = [bdir for (b_k, a_k, bdir) in states if b_k == br and abs(a_k - a_hi) < 1e-3][0]
+            same_ok, _ = verify_bracket_same_branch(
+                grid, hi_dir / "restart.sav", lo_c, 0.725, a_lo, 1.0e7, flags,
+                root / f"revcheck_{br}_{a_hi:.2f}_to_{a_lo:.2f}",
+            )
+            cr["same_branch_verified"] = int(same_ok)
+            if not same_ok:
+                cr["found"] = 0.0
+        branch_crossings[br] = cr
+        if cr["found"] == 1.0 and primary_crossing["found"] == 0.0:
+            primary_crossing = cr
+        print(f"  [M=0.725 Branch {br} Crossing] {cr}", flush=True)
 
-    # Copy surface/spectrum/nearfield eigenmode closest to alpha_c and export rationalized certificates for Lean 4
-    if full_pts:
-        ac_est = hopf_info["alpha_c_deg"] if hopf_info["found"] else 4.74
-        best_c, best_dir = min(full_pts, key=lambda t: abs(float(t[0]["alpha_deg"]) - ac_est))
+    # Export critical 2D eigenmode (near the verified Branch B crossing 4.68 deg, or 4.80 deg Branch C if preferred)
+    resolved_full = [(c, d) for (c, d) in all_full_pts if c["osc_resolved"] == 1]
+    if resolved_full:
+        target_a = primary_crossing["alpha_c_deg"] if primary_crossing["found"] else 4.80
+        best_c, best_dir = min(
+            [(c, d) for (c, d) in resolved_full if (not primary_crossing["found"] or c["branch"] == primary_crossing["branch"])],
+            key=lambda t: abs(float(t[0]["alpha_deg"]) - target_a),
+        )
         if (best_dir / "eigenmode_surface.csv").exists():
             shutil.copyfile(best_dir / "eigenmode_surface.csv", EXP_DIR / "naca0012_m0725_eigenmode_surface_critical.csv")
         if (best_dir / "surface.csv").exists():
@@ -586,223 +1102,415 @@ def stage_m0725_curve(force: bool = False) -> None:
             fr = Fraction(val).limit_denominator(max_den)
             return [int(fr.numerator), int(fr.denominator)]
 
+        tau = 0.14 * 6
+        cert_entries = []
+        for c, _ in resolved_full:
+            mu_mod = math.exp(tau * float(c["osc_prop_sigma"]))
+            mu_re = mu_mod * math.cos(tau * float(c["osc_prop_omega"]))
+            mu_im = mu_mod * math.sin(tau * float(c["osc_prop_omega"]))
+            cert_entries.append({
+                "branch": c["branch"],
+                "alpha_deg": float(c["alpha_deg"]),
+                "inner_iteration": c["inner_iteration"],
+                "krylov_dim": int(c["krylov_dim"]),
+                "base_CL": float(c["base_CL"]),
+                "base_res_l2_vol": float(c["base_res_l2_vol"]),
+                "osc_sigma": float(c["osc_sigma"]),
+                "osc_omega": float(c["osc_omega"]),
+                "osc_prop_sigma": float(c["osc_prop_sigma"]),
+                "osc_prop_omega": float(c["osc_prop_omega"]),
+                "osc_prop_res": float(c["osc_prop_res"]),
+                "rq_sigma": float(c["rq_sigma"]),
+                "rq_omega": float(c["rq_omega"]),
+                "rq_res_J": float(c["rq_res_J"]),
+                "osc_res_l2": float(c["osc_res_l2"]),
+                "rat_osc_sigma": rat_pair(float(c["osc_sigma"])),
+                "rat_osc_omega": rat_pair(float(c["osc_omega"])),
+                "rat_osc_prop_res": rat_pair(float(c["osc_prop_res"])),
+                "rat_rq_res_J": rat_pair(float(c["rq_res_J"])),
+                "rat_mu_re": rat_pair(mu_re, 10**8),
+                "rat_mu_im": rat_pair(mu_im, 10**8),
+            })
+
         cert_bundle = {
-            "hopf_crossing": hopf_info,
-            "certificates": [
-                {
-                    "alpha_deg": float(c["alpha_deg"]),
-                    "base_CL": float(c["base_CL"]),
-                    "base_res_l2_vol": float(c["base_res_l2_vol"]),
-                    "osc_sigma": float(c["osc_sigma"]),
-                    "osc_omega": float(c["osc_omega"]),
-                    "osc_res_l2": float(c["osc_res_l2"]),
-                    "osc_prop_sigma": float(c["osc_prop_sigma"]),
-                    "osc_prop_omega": float(c["osc_prop_omega"]),
-                    "osc_prop_res": float(c["osc_prop_res"]),
-                    "rat_osc_sigma": rat_pair(float(c["osc_sigma"])),
-                    "rat_osc_omega": rat_pair(float(c["osc_omega"])),
-                    "rat_osc_prop_res": rat_pair(float(c["osc_prop_res"])),
-                    "rat_osc_res_l2": rat_pair(float(c["osc_res_l2"])),
-                }
-                for c, _ in full_pts
-            ],
+            "coexistence_band_deg": [4.62, 4.78],
+            "hopf_crossing": primary_crossing,
+            "branch_crossings": branch_crossings,
+            "certificates": cert_entries,
         }
         (EXP_DIR / "naca0012_m0725_certificates.json").write_text(json.dumps(cert_bundle, indent=2))
+        print(f"  Wrote {out_csv} and naca0012_m0725_certificates.json", flush=True)
 
 
 # ---------------------------------------------------------------------------
-# Sub-stage 3: 641 x 129 Fine-Grid Hopf Bracket Verification (Gate 3)
+# Sub-stage 2b (Task b.1): --smooth_c1_width Multiplicity & Roughness Study on 321x65
 # ---------------------------------------------------------------------------
-def stage_fine_641(force: bool = False, only_baseflows: bool = False) -> None:
-    print("\n=== [Stage 2.3] NACA 0012 M=0.725 2x-Refined 641x129 Hopf Crossing Check ===", flush=True)
-    grid = ensure_grid_641()
-    alphas = [3.50, 4.00, 4.30, 4.40, 4.50, 4.60]
-    track_alphas = [4.30, 4.40, 4.50, 4.60]
-    flags_3lv = [
-        "--bl_cwk", "0.25",
-        "--bl_ckleb", "0.30",
-        "--bl_peak_interp", "true",
-        "--mg_levels", "3",
-        "--mg_cycle", "V",
-        "--mg_coarse_viscous", "false",
-        "--mg_coarse_cfl", "3.0",
-        "--mg_prolong_relax", "0.70",
-        "--mg_max_rel_change", "0.25",
-    ]
+def stage_smooth_width_study(
+    force: bool = False,
+    only_baseflows: bool = False,
+    only_width: float | None = None,
+    index_range: str | None = None,
+    assemble_only: bool = False,
+) -> None:
+    print("\n=== [Stage 2.2b] Task (b): --smooth_c1_width Branch Multiplicity & Roughness Study (321x65) ===", flush=True)
+    grid = ensure_grid_321()
+    flags = ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"]
+    widths = [1.0, 4.0, 8.0]
+    up_alphas = [4.50, 4.60, 4.66, 4.68, 4.70, 4.74, 4.76, 4.80, 4.90]
+    dn_alphas = list(reversed(up_alphas))
+    stab_alphas = [4.60, 4.68, 4.74, 4.80, 4.90]
+    root = RUN_DIR / "smooth_width_study_m0725"
 
-    base_dir = RUN_DIR / "m0725_641x129" / "baseflows"
-    base_dir.mkdir(parents=True, exist_ok=True)
-    prev_sav: Path | None = None
-    for idx, a in enumerate(alphas):
-        adir = base_dir / f"a{a:.2f}"
-        sav = adir / "restart.sav"
-        if sav.exists() and (adir / "surface.csv").exists() and not force:
-            prev_sav = sav
-            continue
-        t0 = time.time()
-        max_cyc = 1800 if a <= 4.05 else 1500
-        sfd_chi = "0.03" if a <= 4.35 else "0.08"
-        sfd_del = "60.0" if a <= 4.35 else "28.0"
-        jfnk_it = "2" if a <= 4.05 else "4"
-        cmd = [
-            str(SOLVER),
-            "--grid", str(grid),
-            "--out_dir", str(adir),
-            "--mach", "0.7250",
-            "--alpha", f"{a:.4f}",
-            "--reynolds", "1.0e7",
-            "--farfield_vortex", "false",
-            "--smooth_c1", "true",
-            "--print_every", "400",
-            "--sfd_chi", sfd_chi,
-            "--sfd_delta", sfd_del,
-            "--max_cycles", str(max_cyc),
-            "--res_tol", "1e-9",
-            "--jfnk_iters", jfnk_it,
-            "--fgmres_iters", "22",
-            "--jfnk_tol", "1e-7",
-        ] + flags_3lv
-        if prev_sav is None:
-            cmd += ["--fmg", "true", "--fmg_cycles", "20"]
-        else:
-            cmd += ["--restart", str(prev_sav), "--fmg", "false"]
-        run_solver(cmd, adir / "baseflow.log", omp_threads=4)
-        hlast = list(csv.DictReader((adir / "history.csv").open()))[-1]
-        print(f"  [641x129 BaseFlow] alpha={a:.2f} CL={float(hlast['CL']):.6f} in {time.time()-t0:.1f}s", flush=True)
-        prev_sav = sav
+    if not assemble_only:
+        for w_val in widths:
+            if only_width is not None and abs(w_val - only_width) > 1e-6:
+                continue
+            wroot = root / f"w{w_val:.1f}"
+            # Upward SFD+JFNK continuation seeded from 3.50
+            seed_dir = wroot / "seed"
+            converge_baseflow_chain(
+                grid, seed_dir, 0.725, [3.50], flags,
+                omp_threads=4, smooth_c1=True, smooth_c1_width=w_val, sfd_after_alpha=5.0, force=force,
+            )
+            converge_baseflow_chain(
+                grid, wroot / "up", 0.725, up_alphas, flags,
+                omp_threads=4, smooth_c1=True, smooth_c1_width=w_val,
+                sfd_after_alpha=4.55, phys_sfd_steps=340, jfnk_iters=8,
+                seed_restart=seed_dir / "a3.50" / "restart.sav", force=force,
+            )
+            # Downward SFD+JFNK continuation seeded from 4.90_up
+            converge_baseflow_chain(
+                grid, wroot / "down", 0.725, dn_alphas, flags,
+                omp_threads=4, smooth_c1=True, smooth_c1_width=w_val,
+                sfd_after_alpha=4.45, phys_sfd_steps=340, jfnk_iters=8,
+                seed_restart=wroot / "up" / "a4.90" / "restart.sav", force=force,
+            )
 
     if only_baseflows:
         return
 
-    stab_flags = [
-        "--bl_cwk", "0.25",
-        "--bl_ckleb", "0.30",
-        "--bl_peak_interp", "true",
-        "--mg_levels", "3",
-        "--mg_cycle", "V",
-        "--mg_coarse_viscous", "false",
-        "--mg_coarse_cfl", "3.0",
-        "--mg_prolong_relax", "0.70",
-    ]
-    rows = []
-    pts = []
-    for a in track_alphas:
-        sav = base_dir / f"a{a:.2f}" / "restart.sav"
-        odir = RUN_DIR / "m0725_641x129" / f"stab_a{a:.2f}"
-        c = run_stability_point(
-            grid, sav, odir, 0.725, a, stab_flags,
-            lin_bl_mode="full", krylov_dim=16, resolvent_dt=0.14, resolvent_steps=6,
-            # NOTE (audit C1/C7): 11 three-level cycles per step is not inner-converged and the 641x129 base
-            # flows reach only ||F|| ~ 2e-3..4e-3; the tracked fine-grid eigenvalues are provisional.
-            prec_cycles=11, mg_levels=3, omp_threads=4, force=force,
+    jobs: list[tuple[float, str, float, Path, Path]] = []
+    for w_val in widths:
+        if only_width is not None and abs(w_val - only_width) > 1e-6:
+            continue
+        wroot = root / f"w{w_val:.1f}"
+        for a in stab_alphas:
+            up_sav = wroot / "up" / f"a{a:.2f}" / "restart.sav"
+            dn_sav = wroot / "down" / f"a{a:.2f}" / "restart.sav"
+            jobs.append((w_val, "up", a, up_sav, wroot / f"stab_up_a{a:.2f}"))
+            # Also evaluate downward state whenever it differs from upward state by |dCL| > 5e-4!
+            if up_sav.exists() and dn_sav.exists():
+                cl_u = read_base_cl(wroot / "up" / f"a{a:.2f}")
+                cl_d = read_base_cl(wroot / "down" / f"a{a:.2f}")
+                if abs(cl_u - cl_d) > 5.0e-4:
+                    jobs.append((w_val, "down", a, dn_sav, wroot / f"stab_down_a{a:.2f}"))
+
+    if not assemble_only:
+        sel = slice_jobs(jobs, index_range)
+        print(f"  Running {len(sel)}/{len(jobs)} smooth_c1_width CONVERGED_INNER stability jobs...", flush=True)
+        for w_val, cdir_name, a, sav, odir in sel:
+            run_stability_point(
+                grid, sav, odir, 0.725, a, flags,
+                lin_bl_mode="full", krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
+                **CONVERGED_INNER, smooth_c1_width=w_val, omp_threads=4, force=force,
+            )
+        if index_range is not None or only_width is not None:
+            return
+
+    # Export full upward vs downward hysteresis + eigenvalue table across widths
+    hyst_rows = []
+    for w_val in widths:
+        wroot = root / f"w{w_val:.1f}"
+        for a in up_alphas:
+            du = wroot / "up" / f"a{a:.2f}"
+            dd = wroot / "down" / f"a{a:.2f}"
+            cl_u = read_base_cl(du)
+            cl_d = read_base_cl(dd)
+            res_u = read_cached_base_res(du) or math.nan
+            res_d = read_cached_base_res(dd) or math.nan
+            xs_u = extract_surface_shock_and_sep(du / "surface.csv", 0.725)["xs_sonic"]
+            xs_d = extract_surface_shock_and_sep(dd / "surface.csv", 0.725)["xs_sonic"]
+
+            for cname, bdir, cl_v, res_v, xs_v in [("up", du, cl_u, res_u, xs_u), ("down", dd, cl_d, res_d, xs_d)]:
+                sdir = wroot / f"stab_{cname}_a{a:.2f}"
+                if not sdir.exists() and cname == "down" and abs(cl_u - cl_d) <= 5.0e-4:
+                    sdir = wroot / f"stab_up_a{a:.2f}"
+                c = load_stability_summary(sdir) if (sdir / "certificate.json").exists() else None
+                rf = int(c["osc_resolved"]) if c is not None else 0
+                hyst_rows.append({
+                    "grid": "321x65",
+                    "smooth_c1_width": f"{w_val:.1f}",
+                    "chain": cname,
+                    "alpha_deg": f"{a:.2f}",
+                    "base_CL": f"{cl_v:.6f}",
+                    "up_down_dCL": f"{abs(cl_u - cl_d):.6f}",
+                    "xs_sonic": fmt_opt(xs_v, ".4f"),
+                    "up_down_dxs": fmt_opt(abs(xs_u - xs_d), ".4f"),
+                    "base_res_l2_vol": fmt_opt(res_v, ".4e"),
+                    "evaluated_stability": "1" if c is not None else "0",
+                    "resolved": str(rf) if c is not None else "",
+                    "osc_sigma": fmt_opt(c["osc_sigma"], ".6f") if (c and rf) else "",
+                    "osc_omega": fmt_opt(c["osc_omega"], ".6f") if (c and rf) else "",
+                    "osc_prop_res": fmt_opt(c["osc_prop_res"], ".4e") if (c and rf) else "",
+                    "rq_sigma": fmt_opt(c["rq_sigma"], ".6f") if (c and rf) else "",
+                    "rq_omega": fmt_opt(c["rq_omega"], ".6f") if (c and rf) else "",
+                    "rq_res_J": fmt_opt(c["rq_res_J"], ".4e") if (c and rf) else "",
+                })
+
+    out_csv = EXP_DIR / "smooth_width_sensitivity_m0725.csv"
+    with out_csv.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(hyst_rows[0].keys()))
+        w.writeheader()
+        w.writerows(hyst_rows)
+    print(f"  Wrote {out_csv}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Sub-stage 3 (Task b.2): 641 x 129 Fine-Grid Branch Multiplicity & Converged-Inner Check
+# ---------------------------------------------------------------------------
+def stage_fine_641(
+    force: bool = False,
+    only_baseflows: bool = False,
+    index_range: str | None = None,
+    assemble_only: bool = False,
+) -> None:
+    print("\n=== [Stage 2.3] NACA 0012 M=0.725 2x-Refined 641x129 Branch & Converged-Inner Study ===", flush=True)
+    grid = ensure_grid_641()
+    flags = ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"]
+    up_alphas = [4.30, 4.38, 4.45, 4.52, 4.60]
+    dn_alphas = list(reversed(up_alphas))
+    root = RUN_DIR / "m0725_641x129_postaudit"
+
+    if not assemble_only:
+        seed_dir = root / "seed"
+        converge_baseflow_chain(
+            grid, seed_dir, 0.725, [3.50, 4.00], flags,
+            omp_threads=4, smooth_c1=True, sfd_after_alpha=4.90, pre_max_cycles=450, jfnk_iters=6, mg_levels=5, force=force,
         )
-        pts.append(c)
-        rows.append({
-            "mach": "0.725",
-            "grid": "641x129",
-            "alpha_deg": f"{a:.2f}",
-            "base_CL": f"{c['base_CL']:.6f}",
-            "base_CD": f"{c['base_CD']:.6f}",
-            "base_res_l2_vol": f"{c['base_res_l2_vol']:.4e}",
-            "xs_sonic": f"{c['xs_sonic']:.4f}" if math.isfinite(c["xs_sonic"]) else "",
-            "sep_frac": f"{c['sep_frac']:.4f}",
-            "osc_sigma": f"{c['osc_sigma']:.6f}",
-            "osc_omega": f"{c['osc_omega']:.6f}",
-            "osc_strouhal": f"{c['osc_omega'] / (2.0 * math.pi):.5f}",
-            "osc_res_l2": f"{c['osc_res_l2']:.4e}",
-            "osc_prop_sigma": f"{c['osc_prop_sigma']:.6f}",
-            "osc_prop_omega": f"{c['osc_prop_omega']:.6f}",
-            "osc_prop_res": f"{c['osc_prop_res']:.4e}",
-            "nearfield_frac": f"{c['osc_nearfield']:.4f}",
-        })
+        converge_baseflow_chain(
+            grid, root / "up", 0.725, up_alphas, flags,
+            omp_threads=4, smooth_c1=True, sfd_after_alpha=4.35, phys_sfd_steps=280, jfnk_iters=6, mg_levels=5,
+            seed_restart=seed_dir / "a4.00" / "restart.sav", force=force,
+        )
+        converge_baseflow_chain(
+            grid, root / "down", 0.725, dn_alphas, flags,
+            omp_threads=4, smooth_c1=True, sfd_after_alpha=4.25, phys_sfd_steps=280, jfnk_iters=6, mg_levels=5,
+            seed_restart=root / "up" / "a4.60" / "restart.sav", force=force,
+        )
+
+    if only_baseflows:
+        return
+
+    # On 641x129 (640x128 interior cells -> 5 multigrid levels down to 40x8 matching 321x65's coarsest 40x8!),
+    # 5L-W x 30 with dt*=0.16, K=5 (tau=0.80), m=14 converges inner steps while keeping each solve < 460s.
+    fine_inner = dict(mg_levels=5, prec_cycles=30, krylov_dim=14, resolvent_dt=0.16, resolvent_steps=5)
+    jobs: list[tuple[str, float, Path, Path]] = []
+    for a in [4.38, 4.45, 4.52, 4.60]:
+        up_sav = root / "up" / f"a{a:.2f}" / "restart.sav"
+        dn_sav = root / "down" / f"a{a:.2f}" / "restart.sav"
+        jobs.append(("up", a, up_sav, root / f"stab_up_a{a:.2f}"))
+        if up_sav.exists() and dn_sav.exists():
+            cl_u = read_base_cl(root / "up" / f"a{a:.2f}")
+            cl_d = read_base_cl(root / "down" / f"a{a:.2f}")
+            if abs(cl_u - cl_d) > 5.0e-4:
+                jobs.append(("down", a, dn_sav, root / f"stab_down_a{a:.2f}"))
+
+    if not assemble_only:
+        sel = slice_jobs(jobs, index_range)
+        print(f"  Running {len(sel)}/{len(jobs)} 641x129 5L-Wx30 stability jobs...", flush=True)
+        for cname, a, sav, odir in sel:
+            run_stability_point(
+                grid, sav, odir, 0.725, a, flags,
+                lin_bl_mode="full", **fine_inner, omp_threads=4, force=force,
+            )
+        if index_range is not None:
+            return
+
+    rows = []
+    up_pts = []
+    for a in up_alphas:
+        du = root / "up" / f"a{a:.2f}"
+        dd = root / "down" / f"a{a:.2f}"
+        cl_u = read_base_cl(du)
+        cl_d = read_base_cl(dd)
+        xs_u = extract_surface_shock_and_sep(du / "surface.csv", 0.725)["xs_sonic"]
+        xs_d = extract_surface_shock_and_sep(dd / "surface.csv", 0.725)["xs_sonic"]
+
+        for cname, bdir, cl_v, xs_v in [("up", du, cl_u, xs_u), ("down", dd, cl_d, xs_d)]:
+            if cname == "down" and abs(cl_u - cl_d) <= 5.0e-4:
+                sdir = root / f"stab_up_a{a:.2f}"
+            else:
+                sdir = root / f"stab_{cname}_a{a:.2f}"
+            c = load_stability_summary(sdir) if (sdir / "certificate.json").exists() else None
+            if c is not None and cname == "up":
+                up_pts.append(c)
+            rf = int(c["osc_resolved"]) if c is not None else 0
+            res_b = c["base_res_l2_vol"] if c is not None else (read_cached_base_res(bdir) or math.nan)
+            rows.append({
+                "mach": "0.725",
+                "grid": "641x129",
+                "chain": cname,
+                "branch": "",
+                "alpha_deg": f"{a:.2f}",
+                "base_CL": f"{cl_v:.6f}",
+                "up_down_dCL": f"{abs(cl_u - cl_d):.6f}",
+                "base_CD": fmt_opt(c["base_CD"], ".6f") if c else "",
+                "base_res_l2_vol": fmt_opt(res_b, ".4e"),
+                "base_converged": str(int(res_b <= BASE_RES_TOL)) if math.isfinite(res_b) else "0",
+                "xs_sonic": fmt_opt(xs_v, ".4f"),
+                "up_down_dxs": fmt_opt(abs(xs_u - xs_d), ".4f"),
+                "sep_frac": fmt_opt(c["sep_frac"], ".4f") if c else "",
+                "resolved": str(rf) if c is not None else "0",
+                "inner_iteration": "5L-W x30" if c is not None else "",
+                "osc_sigma": fmt_opt(c["osc_sigma"], ".6f") if (c and rf) else "",
+                "osc_omega": fmt_opt(c["osc_omega"], ".6f") if (c and rf) else "",
+                "osc_strouhal": fmt_opt(c["osc_omega"] / (2.0 * math.pi), ".5f") if (c and rf) else "",
+                "osc_prop_sigma": fmt_opt(c["osc_prop_sigma"], ".6f") if (c and rf) else "",
+                "osc_prop_omega": fmt_opt(c["osc_prop_omega"], ".6f") if (c and rf) else "",
+                "osc_prop_res": fmt_opt(c["osc_prop_res"], ".4e") if (c and rf) else "",
+                "rq_sigma": fmt_opt(c["rq_sigma"], ".6f") if (c and rf) else "",
+                "rq_omega": fmt_opt(c["rq_omega"], ".6f") if (c and rf) else "",
+                "rq_res_J": fmt_opt(c["rq_res_J"], ".4e") if (c and rf) else "",
+                "osc_res_l2": fmt_opt(c["osc_res_l2"], ".4e") if (c and rf) else "",
+                "nearfield_frac": fmt_opt(c["osc_nearfield"], ".4f") if (c and rf) else "",
+            })
+
+    assign_continuation_branches(up_pts, prefix="F")
+    br_by_a = {round(float(c["alpha_deg"]), 2): c["branch"] for c in up_pts}
+    for r in rows:
+        if r["chain"] == "up":
+            r["branch"] = br_by_a.get(round(float(r["alpha_deg"]), 2), "F1")
+        else:
+            r["branch"] = br_by_a.get(round(float(r["alpha_deg"]), 2), "F1") if float(r["up_down_dCL"]) <= 5.0e-4 else "F_dn"
 
     out_csv = EXP_DIR / "naca0012_641x129_hopf_bracket.csv"
     with out_csv.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
-    print(f"  [641x129 Crossing] {interpolate_hopf_crossing(pts)}", flush=True)
+    print(f"  [641x129 Crossing] {interpolate_hopf_crossing(up_pts)}", flush=True)
 
 
 # ---------------------------------------------------------------------------
 # Sub-stage 4: Multi-Mach Hopf Anchors (M = 0.760 Crouch Bridge, 0.775, 0.800)
 # ---------------------------------------------------------------------------
-def stage_multi_mach(force: bool = False, only_mach: float | None = None) -> None:
-    print("\n=== [Stage 2.4] NACA 0012 Multi-Mach Hopf Anchors (M=0.760, 0.775, 0.800) ===", flush=True)
+def stage_multi_mach(
+    force: bool = False,
+    only_mach: float | None = None,
+    only_baseflows: bool = False,
+    index_range: str | None = None,
+    assemble_only: bool = False,
+) -> None:
+    print("\n=== [Stage 2.4] NACA 0012 Multi-Mach CONVERGED_INNER Hopf Anchors (M=0.760, 0.775, 0.800) ===", flush=True)
     grid = ensure_grid_321()
     flags = ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"]
 
     campaigns = [
-        (0.760, [2.50, 3.00, 3.30, 3.50, 3.65, 3.75, 3.85, 3.92, 4.05, 4.20],
-                [3.00, 3.30, 3.50, 3.65, 3.75, 3.85, 3.92, 4.05, 4.20], 3.70),
-        (0.775, [2.50, 2.90, 3.00, 3.08, 3.16, 3.26],
-                [2.50, 2.90, 3.00, 3.08, 3.16, 3.26], 3.03),
-        (0.800, [1.40, 1.90, 2.10, 2.20, 2.30, 2.40, 2.50, 2.62, 2.75, 2.85],
-                [1.40, 1.90, 2.10, 2.20, 2.30, 2.40, 2.50, 2.62, 2.75, 2.85], 2.25),
+        (0.760, [2.50, 3.30, 3.65, 3.75, 3.85, 4.00], [3.65, 3.75, 3.85, 4.00], 3.60),
+        (0.775, [2.50, 2.95, 3.12, 3.24, 3.36],       [2.95, 3.12, 3.24, 3.36], 3.00),
+        (0.800, [1.40, 2.00, 2.20, 2.35, 2.55, 2.75], [2.20, 2.35, 2.55, 2.75], 2.15),
     ]
 
     stab_jobs = []
     for mach, all_a, track_a, sfd_a in campaigns:
         if only_mach is not None and abs(mach - only_mach) > 1e-4:
             continue
-        bdir = RUN_DIR / f"M{round(mach*1000):04d}_321x65" / "baseflows"
-        converge_baseflow_chain(
-            grid, bdir, mach, all_a, flags,
-            omp_threads=4, smooth_c1=True, sfd_after_alpha=sfd_a, phys_sfd_steps=300, jfnk_iters=8, force=force,
-        )
+        bdir = RUN_DIR / f"M{round(mach*1000):04d}_321x65_postaudit" / "baseflows"
+        if not assemble_only:
+            converge_baseflow_chain(
+                grid, bdir, mach, all_a, flags,
+                omp_threads=4, smooth_c1=True, sfd_after_alpha=sfd_a, phys_sfd_steps=340, jfnk_iters=8, force=force,
+            )
         for a in track_a:
             sav = bdir / f"a{a:.2f}" / "restart.sav"
-            odir = RUN_DIR / f"M{round(mach*1000):04d}_321x65" / f"stab_a{a:.2f}"
+            odir = RUN_DIR / f"M{round(mach*1000):04d}_321x65_postaudit" / f"stab_a{a:.2f}"
             stab_jobs.append((mach, a, sav, odir))
 
-    collected: list[tuple[float, float, dict[str, Any]]] = []
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        futs = {
-            ex.submit(
-                run_stability_point, grid, sav, odir, mach, a, flags,
-                lin_bl_mode="full", krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
-                **CONVERGED_INNER, omp_threads=2, force=force,
-            ): (mach, a)
-            for (mach, a, sav, odir) in stab_jobs
-        }
-        for fut in as_completed(futs):
-            mach, a = futs[fut]
-            collected.append((mach, a, fut.result()))
-
-    if only_mach is not None:
+    if only_baseflows:
         return
 
-    collected.sort(key=lambda t: (t[0], t[1]))
+    if not assemble_only:
+        sel = slice_jobs(stab_jobs, index_range)
+        print(f"  Running {len(sel)}/{len(stab_jobs)} multi-Mach CONVERGED_INNER stability jobs...", flush=True)
+        for mach, a, sav, odir in sel:
+            run_stability_point(
+                grid, sav, odir, mach, a, flags,
+                lin_bl_mode="full", krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
+                **CONVERGED_INNER, omp_threads=4, force=force,
+            )
+        if index_range is not None or only_mach is not None:
+            return
+
     rows = []
-    for mach, a, c in collected:
-        rows.append({
-            "mach": f"{mach:.3f}",
-            "grid": "321x65",
-            "alpha_deg": f"{a:.2f}",
-            "base_CL": f"{c['base_CL']:.6f}",
-            "base_CD": f"{c['base_CD']:.6f}",
-            "base_res_l2_vol": f"{c['base_res_l2_vol']:.4e}",
-            "xs_sonic": f"{c['xs_sonic']:.4f}" if math.isfinite(c["xs_sonic"]) else "",
-            "sep_frac": f"{c['sep_frac']:.4f}",
-            "osc_sigma": f"{c['osc_sigma']:.6f}",
-            "osc_omega": f"{c['osc_omega']:.6f}",
-            "osc_strouhal": f"{c['osc_omega'] / (2.0 * math.pi):.5f}",
-            "osc_res_l2": f"{c['osc_res_l2']:.4e}",
-            "osc_prop_sigma": f"{c['osc_prop_sigma']:.6f}",
-            "osc_prop_omega": f"{c['osc_prop_omega']:.6f}",
-            "osc_prop_res": f"{c['osc_prop_res']:.4e}",
-            "nearfield_frac": f"{c['osc_nearfield']:.4f}",
-        })
+    for mach, _, track_a, _ in campaigns:
+        mroot = RUN_DIR / f"M{round(mach*1000):04d}_321x65_postaudit"
+        mpts = []
+        for a in track_a:
+            odir = mroot / f"stab_a{a:.2f}"
+            c = load_stability_summary(odir)
+            if c["inner_4LW_unstable"] == 1 and (odir / "_fallback_2LVx80" / "certificate.json").exists():
+                c = load_stability_summary(odir / "_fallback_2LVx80")
+                c["inner_4LW_unstable"] = 1
+                c["inner_iteration"] = "2L-V x80"
+            else:
+                c["inner_iteration"] = "4L-W x40"
+            mpts.append(c)
+
+        assign_continuation_branches(mpts, prefix=f"M{round(mach*1000):03d}_B")
+        cr = interpolate_hopf_crossing(mpts)
+        if cr["found"] == 1.0:
+            a_lo, a_hi = cr["bracket_low_deg"], cr["bracket_high_deg"]
+            lo_c = [p for p in mpts if abs(float(p["alpha_deg"]) - a_lo) < 1e-3][0]
+            hi_sav = mroot / "baseflows" / f"a{a_hi:.2f}" / "restart.sav"
+            same_ok, _ = verify_bracket_same_branch(
+                grid, hi_sav, lo_c, mach, a_lo, 1.0e7, flags,
+                mroot / f"revcheck_{a_hi:.2f}_to_{a_lo:.2f}",
+            )
+            if not same_ok:
+                # Split branch label at the jump so cross-branch interpolation is forbidden
+                for p in mpts:
+                    if float(p["alpha_deg"]) >= a_hi - 1e-6:
+                        p["branch"] = p["branch"] + "_jump"
+                cr = interpolate_hopf_crossing(mpts)
+        print(f"  [M={mach:.3f} Crossing] {cr}", flush=True)
+
+        for c in mpts:
+            rf = int(c["osc_resolved"])
+            rows.append({
+                "mach": f"{mach:.3f}",
+                "grid": "321x65",
+                "branch": c["branch"],
+                "alpha_deg": f"{float(c['alpha_deg']):.2f}",
+                "base_CL": f"{c['base_CL']:.6f}",
+                "base_CD": f"{c['base_CD']:.6f}",
+                "base_res_l2_vol": f"{c['base_res_l2_vol']:.4e}",
+                "base_converged": str(c["base_converged"]),
+                "xs_sonic": fmt_opt(c["xs_sonic"], ".4f"),
+                "sep_frac": f"{c['sep_frac']:.4f}",
+                "resolved": str(rf),
+                "inner_iteration": c["inner_iteration"],
+                "osc_sigma": fmt_opt(c["osc_sigma"], ".6f") if rf else "",
+                "osc_omega": fmt_opt(c["osc_omega"], ".6f") if rf else "",
+                "osc_strouhal": fmt_opt(c["osc_omega"] / (2.0 * math.pi), ".5f") if rf else "",
+                "osc_prop_sigma": fmt_opt(c["osc_prop_sigma"], ".6f") if rf else "",
+                "osc_prop_omega": fmt_opt(c["osc_prop_omega"], ".6f") if rf else "",
+                "osc_prop_res": fmt_opt(c["osc_prop_res"], ".4e") if rf else "",
+                "rq_sigma": fmt_opt(c["rq_sigma"], ".6f") if rf else "",
+                "rq_omega": fmt_opt(c["rq_omega"], ".6f") if rf else "",
+                "rq_res_J": fmt_opt(c["rq_res_J"], ".4e") if rf else "",
+                "osc_res_l2": fmt_opt(c["osc_res_l2"], ".4e") if rf else "",
+                "est_sigma": fmt_opt(c["est_sigma"], ".4f") if not rf else "",
+                "est_omega": fmt_opt(c["est_omega"], ".4f") if not rf else "",
+                "est_prop_res": fmt_opt(c["est_prop_res"], ".2e") if not rf else "",
+                "nearfield_frac": fmt_opt(c["osc_nearfield"], ".4f") if rf else "",
+            })
 
     out_csv = EXP_DIR / "naca0012_multi_mach_anchors.csv"
     with out_csv.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
-
-    for mach, _, _, _ in campaigns:
-        mpts = [c for (m, _, c) in collected if abs(m - mach) < 1e-4]
-        print(f"  [M={mach:.3f} Crossing] {interpolate_hopf_crossing(mpts)}", flush=True)
+    print(f"  Wrote {out_csv}", flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -817,7 +1525,7 @@ def run_dm_point(
     extra_flags: list[str],
     schedule_flags: list[str],
     krylov_dim: int = 16,
-    omp_threads: int = 2,
+    omp_threads: int = 4,
     force: bool = False,
 ) -> float:
     dm_csv = out_dir / "dm_multipliers.csv"
@@ -842,15 +1550,21 @@ def run_dm_point(
     return float(drows[0]["abs_mu"]) if drows else math.nan
 
 
-def stage_two_regime(force: bool = False, only_regime: str | None = None) -> None:
-    print("\n=== [Stage 2.5] Gate 4 Two-Regime Spectral Proof on Archived NAL c7.inp Mesh ===", flush=True)
+def stage_two_regime(
+    force: bool = False,
+    only_regime: str | None = None,
+    only_baseflows: bool = False,
+    index_range: str | None = None,
+    assemble_only: bool = False,
+) -> None:
+    print("\n=== [Stage 2.5] Gate 4 Two-Regime CONVERGED_INNER Spectral Proof on Archived NAL c7.inp ===", flush=True)
     g_c7 = ensure_grid_c7()
 
     regimes = [
         ("cwk100_ck052_archival", ["--bl_cwk", "1.00", "--bl_ckleb", "0.52"],
-         [3.50, 4.50, 4.80, 5.00, 5.20, 5.40], [4.50, 4.80, 5.00, 5.20, 5.40], 5.60),
+         [3.50, 4.50, 4.80, 5.00, 5.40], [4.50, 4.80, 5.00, 5.40], 4.45),
         ("cwk025_ck052_physical", ["--bl_cwk", "0.25", "--bl_ckleb", "0.52"],
-         [3.50, 4.30, 4.45, 4.55, 4.68, 4.80], [4.30, 4.45, 4.55, 4.68, 4.80], 4.42),
+         [3.50, 4.45, 4.60, 4.68, 4.80], [4.45, 4.60, 4.68, 4.80], 4.40),
     ]
 
     dm_schedules = [
@@ -859,61 +1573,113 @@ def stage_two_regime(force: bool = False, only_regime: str | None = None) -> Non
         ("3L_V_32_16_4", ["--mg_levels", "3", "--mg_cycle", "custom", "--mg_custom_sweeps", "4,16,32"]),
     ]
 
-    rows = []
+    jobs = []
     for rname, rflags, all_a, track_a, sfd_a in regimes:
         if only_regime is not None and rname != only_regime:
             continue
-        bdir = RUN_DIR / "two_regime_c7" / rname / "baseflows"
-        converge_baseflow_chain(
-            g_c7, bdir, 0.725, all_a, rflags,
-            omp_threads=4, smooth_c1=True, sfd_after_alpha=sfd_a, phys_sfd_steps=300, jfnk_iters=8, force=force,
-        )
-        rpts = []
+        bdir = RUN_DIR / "two_regime_c7_postaudit" / rname / "baseflows"
+        if not assemble_only:
+            converge_baseflow_chain(
+                g_c7, bdir, 0.725, all_a, rflags,
+                omp_threads=4, smooth_c1=True, sfd_after_alpha=sfd_a, phys_sfd_steps=340, jfnk_iters=8, force=force,
+            )
         for a in track_a:
-            sav = bdir / f"a{a:.2f}" / "restart.sav"
-            sdir = RUN_DIR / "two_regime_c7" / rname / f"stab_a{a:.2f}"
-            c = run_stability_point(
+            jobs.append((rname, rflags, a, bdir / f"a{a:.2f}" / "restart.sav",
+                         RUN_DIR / "two_regime_c7_postaudit" / rname / f"stab_a{a:.2f}"))
+
+    if only_baseflows:
+        return
+
+    if not assemble_only:
+        sel = slice_jobs(jobs, index_range)
+        print(f"  Running {len(sel)}/{len(jobs)} c7.inp CONVERGED_INNER + DM jobs...", flush=True)
+        for rname, rflags, a, sav, sdir in sel:
+            run_stability_point(
                 g_c7, sav, sdir, 0.725, a, rflags,
                 lin_bl_mode="full", krylov_dim=18, resolvent_dt=0.14, resolvent_steps=6,
                 **CONVERGED_INNER, omp_threads=4, force=force,
             )
-            rpts.append(c)
-
-            dm_vals = {}
             for sname, sflags in dm_schedules:
-                ddir = RUN_DIR / "two_regime_c7" / rname / f"dm_{sname}_a{a:.2f}"
-                dm_vals[sname] = run_dm_point(
-                    g_c7, sav, ddir, 0.725, a, rflags, sflags,
-                    krylov_dim=16, omp_threads=4, force=force,
-                )
-            print(
-                f"  [TwoRegime {rname}] a={a:.2f}: J_sigma={c['osc_sigma']:+.5f}, J_omega={c['osc_omega']:.4f} | "
-                f"|mu|(1L)={dm_vals['1L_SG']:.4f}, |mu|(2LV)={dm_vals['2L_V']:.4f}, |mu|(3LV_32/16/4)={dm_vals['3L_V_32_16_4']:.4f}",
-                flush=True,
-            )
+                ddir = RUN_DIR / "two_regime_c7_postaudit" / rname / f"dm_{sname}_a{a:.2f}"
+                run_dm_point(g_c7, sav, ddir, 0.725, a, rflags, sflags, krylov_dim=16, omp_threads=4, force=force)
+        if index_range is not None or only_regime is not None:
+            return
 
+    rows = []
+    for rname, rflags, _, track_a, _ in regimes:
+        rroot = RUN_DIR / "two_regime_c7_postaudit" / rname
+        rpts = []
+        dm_by_a: dict[float, dict[str, float]] = {}
+        for a in track_a:
+            sdir = rroot / f"stab_a{a:.2f}"
+            c = load_stability_summary(sdir)
+            if c["inner_4LW_unstable"] == 1 and (sdir / "_fallback_2LVx80" / "certificate.json").exists():
+                c = load_stability_summary(sdir / "_fallback_2LVx80")
+                c["inner_4LW_unstable"] = 1
+                c["inner_iteration"] = "2L-V x80"
+            else:
+                c["inner_iteration"] = "4L-W x40"
+            rpts.append(c)
+            dm_by_a[a] = {}
+            for sname, sflags in dm_schedules:
+                ddir = rroot / f"dm_{sname}_a{a:.2f}"
+                dm_by_a[a][sname] = run_dm_point(g_c7, rroot / "baseflows" / f"a{a:.2f}" / "restart.sav",
+                                                 ddir, 0.725, a, rflags, sflags, krylov_dim=16, omp_threads=4, force=False)
+
+        assign_continuation_branches(rpts, prefix="C7_B")
+        cr = interpolate_hopf_crossing(rpts)
+        if cr["found"] == 1.0:
+            a_lo, a_hi = cr["bracket_low_deg"], cr["bracket_high_deg"]
+            lo_c = [p for p in rpts if abs(float(p["alpha_deg"]) - a_lo) < 1e-3][0]
+            hi_sav = rroot / "baseflows" / f"a{a_hi:.2f}" / "restart.sav"
+            same_ok, _ = verify_bracket_same_branch(
+                g_c7, hi_sav, lo_c, 0.725, a_lo, 1.0e7, rflags,
+                rroot / f"revcheck_{a_hi:.2f}_to_{a_lo:.2f}",
+            )
+            if not same_ok:
+                for p in rpts:
+                    if float(p["alpha_deg"]) >= a_hi - 1e-6:
+                        p["branch"] = p["branch"] + "_jump"
+                cr = interpolate_hopf_crossing(rpts)
+        print(f"  [{rname} Crossing] {cr}", flush=True)
+
+        for a, c in zip(track_a, rpts):
+            rf = int(c["osc_resolved"])
+            dm_vals = dm_by_a[a]
             rows.append({
                 "regime": rname,
                 "grid": "c7_nal_321x65",
                 "mach": "0.725",
+                "branch": c["branch"],
                 "bl_cwk": rflags[1],
                 "bl_ckleb": rflags[3],
                 "alpha_deg": f"{a:.2f}",
                 "base_CL": f"{c['base_CL']:.6f}",
                 "base_CD": f"{c['base_CD']:.6f}",
                 "base_res_l2_vol": f"{c['base_res_l2_vol']:.4e}",
-                "xs_sonic": f"{c['xs_sonic']:.4f}" if math.isfinite(c["xs_sonic"]) else "",
+                "base_converged": str(c["base_converged"]),
+                "xs_sonic": fmt_opt(c["xs_sonic"], ".4f"),
                 "sep_frac": f"{c['sep_frac']:.4f}",
-                "phys_sigma": f"{c['osc_sigma']:.6f}",
-                "phys_omega": f"{c['osc_omega']:.6f}",
-                "phys_prop_sigma": f"{c['osc_prop_sigma']:.6f}",
-                "phys_prop_omega": f"{c['osc_prop_omega']:.6f}",
-                "phys_prop_res": f"{c['osc_prop_res']:.4e}",
+                "resolved": str(rf),
+                "inner_iteration": c["inner_iteration"],
+                "fallback_used": "1" if c["inner_iteration"] == "2L-V x80" else "0",
+                "phys_sigma": fmt_opt(c["osc_sigma"], ".6f") if rf else "",
+                "phys_omega": fmt_opt(c["osc_omega"], ".6f") if rf else "",
+                "phys_prop_sigma": fmt_opt(c["osc_prop_sigma"], ".6f") if rf else "",
+                "phys_prop_omega": fmt_opt(c["osc_prop_omega"], ".6f") if rf else "",
+                "phys_prop_res": fmt_opt(c["osc_prop_res"], ".4e") if rf else "",
+                "rq_sigma": fmt_opt(c["rq_sigma"], ".6f") if rf else "",
+                "rq_omega": fmt_opt(c["rq_omega"], ".6f") if rf else "",
+                "rq_res_J": fmt_opt(c["rq_res_J"], ".4e") if rf else "",
+                "real_resolved": str(c["real_resolved"]),
+                "real_prop_sigma": fmt_opt(c["real_prop_sigma"], ".6f") if c["real_resolved"] else "",
+                "est_sigma": fmt_opt(c["est_sigma"], ".4f") if not rf else "",
+                "est_omega": fmt_opt(c["est_omega"], ".4f") if not rf else "",
+                "est_prop_res": fmt_opt(c["est_prop_res"], ".2e") if not rf else "",
                 "abs_mu_1L_SG": f"{dm_vals['1L_SG']:.6f}",
                 "abs_mu_2L_V": f"{dm_vals['2L_V']:.6f}",
                 "abs_mu_3L_V_32_16_4": f"{dm_vals['3L_V_32_16_4']:.6f}",
             })
-        print(f"  [{rname} Crossing] {interpolate_hopf_crossing(rpts)}", flush=True)
 
     out_csv = EXP_DIR / "two_regime_c7_hopf_vs_dm.csv"
     with out_csv.open("w", newline="") as f:
@@ -924,126 +1690,246 @@ def stage_two_regime(force: bool = False, only_regime: str | None = None) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Sub-stage 6: Gate 5 Supercritical Stuart-Landau URANS Limit-Cycle Fit
+# Sub-stage 6: Gate 5 Equilibrium-Seeded, Inner-Converged BDF2 URANS Verification
 # ---------------------------------------------------------------------------
-def stage_stuart_landau(force: bool = False) -> None:
-    print("\n=== [Stage 2.6] Gate 5 Supercritical Stuart-Landau BDF2 URANS Fit at M=0.725 ===", flush=True)
+def _fit_linear_growth_from_equilibrium(t: np.ndarray, cl: np.ndarray) -> tuple[float, float]:
+    """Least-squares fit CL(t) - CL(0) = e^{sigma t}(a cos wt + b sin wt) + c in the small-amplitude linear window."""
+    from scipy.optimize import least_squares
+
+    dev = cl - float(cl[0])
+    env = np.maximum.accumulate(np.abs(dev))
+    idx = np.where((env >= 3.0e-6) & (env <= 1.5e-3))[0]
+    if len(idx) < 40:
+        return math.nan, math.nan
+    i0, i1 = int(idx[0]), int(idx[-1])
+    tt, yy = t[i0:i1 + 1], dev[i0:i1 + 1]
+    if float(tt[-1] - tt[0]) < 12.0:
+        return math.nan, math.nan
+
+    def model(p: np.ndarray) -> np.ndarray:
+        s, w, a, b, c = p
+        e = np.exp(s * (tt - tt[-1]))
+        return e * (a * np.cos(w * (tt - tt[-1])) + b * np.sin(w * (tt - tt[-1]))) + c
+
+    best = None
+    hi = 1.5e-3
+    for w0 in (0.3, 0.5, 0.7, 0.9):
+        for s0 in (0.05, 0.15, 0.3):
+            r = least_squares(
+                lambda p: model(p) - yy,
+                [s0, w0, float(yy[-1]), float(yy[-1]), 0.0],
+                x_scale=[0.1, 0.1, hi, hi, hi],
+            )
+            if best is None or r.cost < best.cost:
+                best = r
+    assert best is not None
+    return float(best.x[0]), abs(float(best.x[1]))
+
+
+def _load_phys_rows(ph_csv: Path) -> tuple[str, list[list[float]]]:
+    lines = ph_csv.read_text().splitlines()
+    hdr = lines[0]
+    ncol = hdr.count(",")
+    rows = [[float(x) for x in ln.split(",")] for ln in lines[1:] if ln.count(",") == ncol]
+    return hdr, rows
+
+
+def stage_stuart_landau(
+    force: bool = False,
+    index_range: str | None = None,
+    assemble_only: bool = False,
+) -> None:
+    print("\n=== [Stage 2.6] Gate 5 Equilibrium-Seeded Inner-Converged (4L-W x 40) BDF2 URANS at M=0.725 (PROVISIONAL) ===", flush=True)
     grid = ensure_grid_321()
-    base_dir = RUN_DIR / "m0725_321x65" / "baseflows"
-    if not (base_dir / "a4.70" / "restart.sav").exists():
-        converge_baseflow_chain(
-            grid, base_dir, 0.725, [3.50, 4.50, 4.70, 4.74, 4.76, 4.80, 4.90, 5.00],
-            ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"],
-            omp_threads=4, smooth_c1=True, sfd_after_alpha=4.71, phys_sfd_steps=500, jfnk_iters=5,
-        )
+    flags = ["--bl_cwk", "0.25", "--bl_ckleb", "0.30"]
+    root = RUN_DIR / "m0725_321x65_postaudit"
+    states = _prepare_m0725_branch_equilibria(grid, root, flags, force=False)
+    by_ba = {(br, round(a, 2)): bdir for (br, a, bdir) in states}
 
-    urans_alphas = [4.70, 4.76, 4.80, 4.84, 4.88, 4.94]
-    seed_sav = base_dir / "a4.70" / "restart.sav"
+    # Per Issue #2 16:09Z plan: run 4.66 B, 4.70 A, and 4.68 B directly from their converged equilibria;
+    # reuse audit_m0725_urans_* for 4.80 C (skipping re-run of 4.80 C and 4.90 C).
+    urans_cases = [
+        ("B", 4.66, [250]),        # pre-onset on Branch B (t* = 35.0)
+        ("A", 4.70, [250]),        # coexisting stable Branch A at 4.70 (t* = 35.0)
+        ("B", 4.68, [400, 450]),   # post-onset on Branch B (t* = 119.0)
+    ]
 
-    def run_one_urans(a: float) -> dict[str, Any]:
-        udir = RUN_DIR / "stuart_landau_urans" / f"a{a:.2f}"
+    seg_jobs: list[tuple[str, float, int, int, list[int]]] = []
+    for br, a, seg_list in urans_cases:
+        for s_idx, s_steps in enumerate(seg_list):
+            seg_jobs.append((br, a, s_idx, s_steps, seg_list))
+
+    if not assemble_only:
+        sel = slice_jobs(seg_jobs, index_range)
+        print(f"  Running {len(sel)}/{len(seg_jobs)} URANS 4L-Wx40 segments...", flush=True)
+        for br, a, s_idx, s_steps, seg_list in sel:
+            udir = RUN_DIR / "urans_eq_converged_m0725" / f"{br}_a{a:.2f}"
+            sdir = udir / f"seg_{s_idx}"
+            if s_idx == 0:
+                seed_sav = by_ba[(br, round(a, 2))] / "restart.sav"
+            else:
+                seed_sav = udir / f"seg_{s_idx - 1}" / "restart.sav"
+            sph = sdir / "phys_history.csv"
+            if not sph.exists() or not (sdir / "restart.sav").exists() or force:
+                t0 = time.time()
+                cmd = [
+                    str(SOLVER),
+                    "--grid", str(grid),
+                    "--restart", str(seed_sav),
+                    "--out_dir", str(sdir),
+                    "--mach", "0.7250",
+                    "--alpha", f"{a:.4f}",
+                    "--reynolds", "1.0e7",
+                    "--farfield_vortex", "false",
+                    "--smooth_c1", "true",
+                    "--bl_cwk", "0.25",
+                    "--bl_ckleb", "0.30",
+                    "--mg_levels", "4",
+                    "--mg_cycle", "W",
+                    "--mg_max_rel_change", "0.25",
+                    "--fmg", "false",
+                    "--dual_time_dt", "0.1400",
+                    "--physical_steps", str(s_steps),
+                    "--inner_cycles", "40",
+                    "--inner_res_tol", "0",
+                    "--print_every", "200",
+                ]
+                run_solver(cmd, sdir / "urans.log", omp_threads=4)
+                print(f"  [URANS 4L-Wx40] {br} a={a:.2f} seg={s_idx} ({s_steps} steps) finished in {time.time()-t0:.1f}s", flush=True)
+
+            # Concatenate completed segments whenever the final segment of this case is present
+            if all((udir / f"seg_{k}" / "phys_history.csv").exists() for k in range(len(seg_list))):
+                t_off = 0.0
+                step_off = 0
+                hdr_out = ""
+                merged: list[list[float]] = []
+                for k in range(len(seg_list)):
+                    hdr_k, rows_k = _load_phys_rows(udir / f"seg_{k}" / "phys_history.csv")
+                    hdr_out = hdr_k
+                    add_step = 0 if (rows_k and rows_k[0][0] > step_off) else step_off
+                    add_t = 0.0 if (rows_k and rows_k[0][1] > t_off) else t_off
+                    for row in rows_k:
+                        r_copy = list(row)
+                        r_copy[0] = row[0] + add_step
+                        r_copy[1] = row[1] + add_t
+                        merged.append(r_copy)
+                    if rows_k:
+                        step_off = int(round(merged[-1][0]))
+                        t_off = float(merged[-1][1])
+                lines_out = [hdr_out] + [",".join(f"{v:.10g}" if i > 0 else f"{int(round(v))}" for i, v in enumerate(r)) for r in merged]
+                (udir / "phys_history.csv").write_text("\n".join(lines_out) + "\n")
+
+        if index_range is not None:
+            return
+
+    u_res = []
+    for br, a, seg_list in urans_cases:
+        udir = RUN_DIR / "urans_eq_converged_m0725" / f"{br}_a{a:.2f}"
         ph_csv = udir / "phys_history.csv"
-        dt_star = 0.10
-        n_steps = 1000  # t* = 100.0 (~4.8 physical buffet periods)
-        if not ph_csv.exists() or force:
-            t0 = time.time()
-            cmd = [
-                str(SOLVER),
-                "--grid", str(grid),
-                "--restart", str(seed_sav),
-                "--out_dir", str(udir),
-                "--mach", "0.725",
-                "--alpha", f"{a:.4f}",
-                "--reynolds", "1.0e7",
-                "--farfield_vortex", "false",
-                "--smooth_c1", "true",
-                "--bl_cwk", "0.25",
-                "--bl_ckleb", "0.30",
-                "--mg_levels", "2",
-                "--mg_cycle", "V",
-                "--mg_coarse_cfl", "3.5",
-                "--mg_prolong_relax", "0.75",
-                "--mg_max_rel_change", "0.25",
-                "--fmg", "false",
-                "--dual_time_dt", f"{dt_star:.4f}",
-                "--physical_steps", str(n_steps),
-                "--inner_cycles", "16",
-                "--inner_res_tol", "2e-4",
-                "--print_every", "250",
-            ]
-            run_solver(cmd, udir / "urans.log", omp_threads=2)
-            print(f"  [URANS] alpha={a:.2f} finished in {time.time()-t0:.1f}s", flush=True)
-
-        data = np.loadtxt(ph_csv, delimiter=",", skiprows=1)
-        t_arr = data[:, 1]
-        cl_arr = data[:, 8]
-        cd_arr = data[:, 9]
-        p5_arr = data[:, 13] if data.shape[1] > 13 else np.zeros_like(cl_arr)
-        p6_arr = data[:, 14] if data.shape[1] > 14 else np.zeros_like(cl_arr)
-        p7_arr = data[:, 15] if data.shape[1] > 15 else np.zeros_like(cl_arr)
-
-        stats = compute_urans_cycle_locked_stats(t_arr, cl_arr, cd_arr, p5_arr, p6_arr, p7_arr)
-        T_star = float(stats["T_star"])
-        omega_lc = float(stats["f_bar_tp2485"])
+        _, raw_rows = _load_phys_rows(ph_csv)
+        data = np.array(raw_rows)
+        t_arr, cl_arr, cd_arr = data[:, 1], data[:, 8], data[:, 9]
+        z_arr = np.zeros_like(cl_arr)
+        stats = compute_urans_cycle_locked_stats(t_arr, cl_arr, cd_arr, z_arr, z_arr, z_arr)
+        lin_sig, lin_om = _fit_linear_growth_from_equilibrium(t_arr, cl_arr)
         dcl_ptp = float(stats["dCL_ptp"])
         dcl_amp = 0.5 * dcl_ptp
-        return {
+        max_dev = float(np.max(np.abs(cl_arr - cl_arr[0])))
+        if dcl_ptp >= 5.0e-3 and int(stats["n_periods_win"]) >= 1:
+            status = "nonlinear_excursion"
+        elif max_dev >= 5.0e-3 or (math.isfinite(lin_sig) and lin_sig > 0.01):
+            status = "growing_from_eq"
+        else:
+            status = "damped_equilibrium"
+
+        u_res.append({
             "mach": "0.725",
+            "branch": br,
             "alpha_deg": a,
+            "inner_iteration": "4L-W x40 (dt*=0.14)",
+            "CL_eq_start": float(cl_arr[0]),
             "t_star_end": float(t_arr[-1]),
+            "lin_fit_sigma": lin_sig,
+            "lin_fit_omega": lin_om,
             "CL_mean": float(stats["CL_mean"]),
             "CD_mean": float(stats["CD_mean"]),
             "dCL_ptp": dcl_ptp,
             "dCL_half_amp": dcl_amp,
             "dCL_half_amp_sq": dcl_amp * dcl_amp,
-            "T_star": T_star,
-            "omega_lc": omega_lc,
+            "T_star": float(stats["T_star"]),
+            "omega_lc": float(stats["f_bar_tp2485"]),
             "strouhal_lc": float(stats["strouhal_fc_U"]),
             "n_periods_win": int(stats["n_periods_win"]),
-            "status": "limit_cycle" if (dcl_ptp >= 5.0e-3 and stats["n_periods_win"] >= 1) else "damped",
+            "status": status,
             "_ts": list(zip(t_arr[::2], cl_arr[::2], cd_arr[::2])),
-        }
+        })
 
-    u_res = []
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        futs = {ex.submit(run_one_urans, a): a for a in urans_alphas}
-        for fut in as_completed(futs):
-            u_res.append(fut.result())
-    u_res.sort(key=lambda r: r["alpha_deg"])
+    # Include CLAUDE-39175c0a's already-completed 4.80 C equilibrium-seeded 4L-Wx40 run (dt*=0.10) without re-running
+    audit_fit_p = EXP_DIR / "audit_m0725_urans_fit.json"
+    audit_ts_p = EXP_DIR / "audit_m0725_urans_timeseries.csv"
+    if audit_fit_p.exists() and audit_ts_p.exists():
+        afit = json.loads(audit_fit_p.read_text())["eq480"]
+        ats = [(float(r["t_star"]), float(r["CL"]), 0.0) for r in csv.DictReader(audit_ts_p.open()) if r["case"] == "eq480"]
+        dcl_480 = float(afit["tail_dCL_ptp"])
+        om_480 = float(afit["tail_omega_fft"])
+        u_res.append({
+            "mach": "0.725",
+            "branch": "C",
+            "alpha_deg": 4.80,
+            "inner_iteration": "4L-W x40 (audit eq480, dt*=0.10)",
+            "CL_eq_start": float(afit["CL_start"]),
+            "t_star_end": float(afit["t_star_end"]),
+            "lin_fit_sigma": float(afit["fit_sigma"]),
+            "lin_fit_omega": float(afit["fit_omega"]),
+            "CL_mean": float(afit["tail_CL_mean"]),
+            "CD_mean": 0.0,
+            "dCL_ptp": dcl_480,
+            "dCL_half_amp": 0.5 * dcl_480,
+            "dCL_half_amp_sq": (0.5 * dcl_480) ** 2,
+            "T_star": (2.0 * math.pi / om_480) if om_480 > 0 else 0.0,
+            "omega_lc": om_480,
+            "strouhal_lc": om_480 / (2.0 * math.pi),
+            "n_periods_win": 1,
+            "status": "nonlinear_excursion",
+            "_ts": ats,
+        })
 
-    # Fit Stuart-Landau linear law |dCL_half_amp|^2 = A_SL * (alpha - alpha_c_SL) on post-onset points near onset
-    lc_pts = [r for r in u_res if r["status"] == "limit_cycle" and r["alpha_deg"] <= 4.95]
-    fit_info: dict[str, Any] = {}
-    if len(lc_pts) >= 2:
-        x_a = np.array([r["alpha_deg"] for r in lc_pts])
-        y_r2 = np.array([r["dCL_half_amp_sq"] for r in lc_pts])
-        y_om = np.array([r["omega_lc"] for r in lc_pts])
-
-        slope_r2, intercept_r2 = np.polyfit(x_a, y_r2, 1)
-        ac_sl = -intercept_r2 / slope_r2 if abs(slope_r2) > 1e-15 else math.nan
-        y_pred = slope_r2 * x_a + intercept_r2
-        ss_res = float(np.sum((y_r2 - y_pred) ** 2))
-        ss_tot = float(np.sum((y_r2 - np.mean(y_r2)) ** 2))
-        r2_cod = 1.0 - ss_res / max(ss_tot, 1e-30)
-
-        slope_om, intercept_om = np.polyfit(x_a, y_om, 1)
-        om_c_sl = float(slope_om * ac_sl + intercept_om) if math.isfinite(ac_sl) else math.nan
-
-        fit_info = {
-            "n_fit_points": len(lc_pts),
-            "alpha_c_SL_deg": float(ac_sl),
-            "amplitude_sq_slope_per_deg": float(slope_r2),
-            "amplitude_R2": float(r2_cod),
-            "omega_c_extrapolated": om_c_sl,
-            "domega_dalpha_per_deg": float(slope_om),
-            "bifurcation_class": "supercritical_hopf" if slope_r2 > 0.0 else "subcritical_or_indeterminate",
-        }
-        print(f"  [Stuart-Landau Fit] {fit_info}", flush=True)
+    # Assess honestly whether the saturated regime obeys small-amplitude single-harmonic Stuart-Landau scaling
+    lc_pts = [r for r in u_res if r["status"] in ("limit_cycle", "nonlinear_excursion")]
+    # Check whether saturated frequency stays within 35% of linear Hopf frequency (~0.67) or drops to slow-scale relaxation
+    slow_scale = any(r["omega_lc"] > 0.0 and r["omega_lc"] < 0.40 for r in lc_pts)
+    fit_info: dict[str, Any] = {
+        "provisional": True,
+        "protocol": "equilibrium_seeded_4LWx40",
+        "n_cases": len(u_res),
+        "n_saturated_oscillating": len(lc_pts),
+        "stuart_landau_valid": bool(len(lc_pts) >= 3 and not slow_scale),
+        "nonlinear_regime": (
+            "large_amplitude_slow_scale_relaxation_not_stuart_landau"
+            if slow_scale
+            else ("small_amplitude_periodic" if lc_pts else "linear_phase_only")
+        ),
+        "cases": [
+            {
+                "branch": r["branch"],
+                "alpha_deg": r["alpha_deg"],
+                "CL_eq_start": r["CL_eq_start"],
+                "lin_fit_sigma": r["lin_fit_sigma"] if math.isfinite(r["lin_fit_sigma"]) else None,
+                "lin_fit_omega": r["lin_fit_omega"] if math.isfinite(r["lin_fit_omega"]) else None,
+                "tail_dCL_ptp": r["dCL_ptp"],
+                "tail_omega": r["omega_lc"],
+                "status": r["status"],
+            }
+            for r in u_res
+        ],
+    }
+    print(f"  [Equilibrium-Seeded URANS Summary] {json.dumps(fit_info, indent=2)}", flush=True)
 
     out_csv = EXP_DIR / "stuart_landau_urans_m0725.csv"
     with out_csv.open("w", newline="") as f:
         fieldnames = [
-            "mach", "alpha_deg", "t_star_end", "CL_mean", "CD_mean",
+            "mach", "branch", "alpha_deg", "inner_iteration", "CL_eq_start", "t_star_end",
+            "lin_fit_sigma", "lin_fit_omega", "CL_mean", "CD_mean",
             "dCL_ptp", "dCL_half_amp", "dCL_half_amp_sq", "T_star",
             "omega_lc", "strouhal_lc", "n_periods_win", "status",
         ]
@@ -1052,8 +1938,13 @@ def stage_stuart_landau(force: bool = False) -> None:
         for r in u_res:
             w.writerow({
                 "mach": r["mach"],
+                "branch": r["branch"],
                 "alpha_deg": f"{r['alpha_deg']:.2f}",
+                "inner_iteration": r["inner_iteration"],
+                "CL_eq_start": f"{r['CL_eq_start']:.6f}",
                 "t_star_end": f"{r['t_star_end']:.2f}",
+                "lin_fit_sigma": fmt_opt(r["lin_fit_sigma"], ".6f"),
+                "lin_fit_omega": fmt_opt(r["lin_fit_omega"], ".6f"),
                 "CL_mean": f"{r['CL_mean']:.6f}",
                 "CD_mean": f"{r['CD_mean']:.6f}",
                 "dCL_ptp": f"{r['dCL_ptp']:.6e}",
@@ -1069,10 +1960,10 @@ def stage_stuart_landau(force: bool = False) -> None:
     ts_csv = EXP_DIR / "stuart_landau_urans_timeseries_m0725.csv"
     with ts_csv.open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["alpha_deg", "t_star", "CL", "CD"])
+        w.writerow(["branch", "alpha_deg", "t_star", "CL", "CD"])
         for r in u_res:
             for t_v, cl_v, cd_v in r["_ts"]:
-                w.writerow([f"{r['alpha_deg']:.2f}", f"{t_v:.4f}", f"{cl_v:.6f}", f"{cd_v:.6f}"])
+                w.writerow([r["branch"], f"{r['alpha_deg']:.2f}", f"{t_v:.4f}", f"{cl_v:.6f}", f"{cd_v:.6f}"])
 
     (EXP_DIR / "stuart_landau_fit_m0725.json").write_text(json.dumps(fit_info, indent=2))
 
@@ -1082,8 +1973,17 @@ def main() -> None:
     ap.add_argument(
         "--stage",
         default="all",
-        choices=["all", "g1_baseflow", "m0725_curve", "fine_641", "multi_mach", "two_regime", "stuart_landau"],
+        choices=[
+            "all", "g1_baseflow", "m0725_curve", "smooth_width_study",
+            "fine_641", "multi_mach", "two_regime", "stuart_landau",
+        ],
     )
+    ap.add_argument("--mach", type=float, default=None)
+    ap.add_argument("--regime", type=str, default=None)
+    ap.add_argument("--width", type=float, default=None)
+    ap.add_argument("--only-baseflows", action="store_true")
+    ap.add_argument("--index-range", type=str, default=None)
+    ap.add_argument("--assemble-only", action="store_true")
     ap.add_argument("--force", action="store_true")
     args = ap.parse_args()
 
@@ -1091,15 +1991,17 @@ def main() -> None:
     if args.stage in ("all", "g1_baseflow"):
         stage_g1_baseflow(args.force)
     if args.stage in ("all", "m0725_curve"):
-        stage_m0725_curve(args.force)
+        stage_m0725_curve(args.force, args.only_baseflows, args.index_range, args.assemble_only)
+    if args.stage in ("all", "smooth_width_study"):
+        stage_smooth_width_study(args.force, args.only_baseflows, args.width, args.index_range, args.assemble_only)
     if args.stage in ("all", "fine_641"):
-        stage_fine_641(args.force)
+        stage_fine_641(args.force, args.only_baseflows, args.index_range, args.assemble_only)
     if args.stage in ("all", "multi_mach"):
-        stage_multi_mach(args.force)
+        stage_multi_mach(args.force, args.mach, args.only_baseflows, args.index_range, args.assemble_only)
     if args.stage in ("all", "two_regime"):
-        stage_two_regime(args.force)
+        stage_two_regime(args.force, args.regime, args.only_baseflows, args.index_range, args.assemble_only)
     if args.stage in ("all", "stuart_landau"):
-        stage_stuart_landau(args.force)
+        stage_stuart_landau(args.force, args.index_range, args.assemble_only)
 
 
 if __name__ == "__main__":

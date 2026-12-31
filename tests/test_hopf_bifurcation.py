@@ -92,31 +92,50 @@ def test_gate_g1_epsilon_invariance_and_c1_baseflow_consistency() -> None:
 
 
 def test_stage2_naca0012_m0725_hopf_crossing_and_frozen_bl() -> None:
-    """Stage 2 Gate 1: Primary 321x65 M=0.725 Hopf crossing, frozen-mu_t stabilization, and 2D eigenmode."""
+    """Stage 2 Gate 1 (post-audit CONVERGED_INNER, provisional): per-branch M=0.725 tracking, frozen-mu_t real mode, 2D eigenmode."""
+    import math
+
     cert = json.loads((HOPF_DIR / "naca0012_m0725_certificates.json").read_text())
     hc = cert["hopf_crossing"]
     assert hc["found"] == 1.0
-    assert 4.70 < hc["alpha_c_deg"] < 4.80
-    assert 4.76 < hc["alpha_c_deg"] < 4.80
-    assert 0.64 <= hc["CL_c"] <= 0.68
-    assert 0.30 <= hc["omega_c"] <= 0.75
+    assert hc["branch"] == "B"
+    assert hc["same_branch_verified"] == 1
+    assert 4.66 < hc["alpha_c_deg"] < 4.68
+    assert 0.65 <= hc["CL_c"] <= 0.67
+    assert 0.65 <= hc["omega_c"] <= 0.72
     assert hc["dsigma_dalpha_per_deg"] > 1.0
 
     rows = _read_csv(HOPF_DIR / "naca0012_m0725_hopf_curve.csv")
-    full_by_a = {round(float(r["alpha_deg"]), 2): r for r in rows if r["lin_bl_mode"] == "full"}
+    full_rows = [r for r in rows if r["lin_bl_mode"] == "full"]
     froz_rows = [r for r in rows if r["lin_bl_mode"] == "frozen"]
+    assert {"A", "B", "C"} <= {r["branch"] for r in full_rows}
 
-    assert float(full_by_a[4.70]["osc_sigma"]) < 0.0
-    assert float(full_by_a[4.76]["osc_sigma"]) < 0.0
-    assert float(full_by_a[4.80]["osc_sigma"]) > 0.0
-    assert float(full_by_a[4.90]["osc_sigma"]) > 0.0
-    assert float(full_by_a[4.80]["base_res_l2_vol"]) < 1.0e-5
-    assert float(full_by_a[4.90]["base_res_l2_vol"]) < 1.0e-5
+    for r in rows:
+        assert float(r["base_res_l2_vol"]) <= 1.0e-5
+        assert r["fallback_used"] in ("0", "1")
+        assert (r["fallback_used"] == "1") == (r["inner_iteration"] == "2L-V x80")
+        if r["resolved"] == "1":
+            ps, po = float(r["osc_prop_sigma"]), float(r["osc_prop_omega"])
+            assert float(r["osc_prop_res"]) <= 5.0e-2
+            assert math.hypot(float(r["rq_sigma"]) - ps, float(r["rq_omega"]) - po) <= 0.10 * math.hypot(ps, po)
+            assert abs(ps + 0.25) > 1e-9
+        else:
+            assert r["osc_sigma"] == "" and r["osc_omega"] == ""
 
-    # Frozen Baldwin-Lomax perturbation test: holding delta(mu_t) = 0 stabilizes all tested angles
-    assert len(froz_rows) >= 4
+    by_ba = {(r["branch"], round(float(r["alpha_deg"]), 2)): r for r in full_rows}
+    assert float(by_ba[("A", 4.70)]["osc_sigma"]) < 0.0
+    assert float(by_ba[("B", 4.66)]["osc_sigma"]) < 0.0 < float(by_ba[("B", 4.68)]["osc_sigma"])
+    assert float(by_ba[("C", 4.80)]["osc_sigma"]) > 0.10
+    assert float(by_ba[("C", 4.90)]["osc_sigma"]) > 0.15
+
+    # Frozen Baldwin-Lomax perturbation test under CONVERGED_INNER:
+    # no oscillatory mode passes the strict gate, while every tested state carries a resolved unstable real (omega=0) mode.
+    assert len(froz_rows) >= 5
     for r in froz_rows:
-        assert float(r["osc_sigma"]) < -0.05, f"Frozen BL unexpectedly unstable at alpha={r['alpha_deg']}"
+        assert r["resolved"] == "0" and r["osc_sigma"] == ""
+        assert r["real_resolved"] == "1"
+        assert float(r["real_prop_sigma"]) > 0.50
+        assert float(r["real_prop_res"]) <= 1.0e-3
 
     # 2D near-field & surface critical eigenmode localization
     npz = np.load(HOPF_DIR / "naca0012_m0725_eigenmode_nearfield.npz")
@@ -130,67 +149,55 @@ def test_stage2_naca0012_m0725_hopf_crossing_and_frozen_bl() -> None:
 
 
 def test_stage2_fine_grid_641x129_and_multi_mach_anchors() -> None:
-    """Stage 2 Gates 2 & 3: 2x-refined 641x129 mesh check and M = 0.760, 0.775, 0.800 anchors."""
+    """Stage 2 Gates 2 & 3: 641x129 mesh check and multi-Mach anchors (Stage 2.4 held provisional per Issue #2 16:09Z)."""
     fine = _read_csv(HOPF_DIR / "naca0012_641x129_hopf_bracket.csv")
-    fine_by_a = {round(float(r["alpha_deg"]), 2): r for r in fine}
-    assert float(fine_by_a[4.40]["osc_sigma"]) < 0.0
-    assert float(fine_by_a[4.50]["osc_sigma"]) > 0.0
-    # Critical lift invariance across 4x cell count (321x65 -> 641x129) within 2.5%
-    s0, s1 = float(fine_by_a[4.40]["osc_sigma"]), float(fine_by_a[4.50]["osc_sigma"])
-    t = -s0 / (s1 - s0)
-    cl_c_fine = float(fine_by_a[4.40]["base_CL"]) + t * (
-        float(fine_by_a[4.50]["base_CL"]) - float(fine_by_a[4.40]["base_CL"])
-    )
-    om_c_fine = float(fine_by_a[4.40]["osc_omega"]) + t * (
-        float(fine_by_a[4.50]["osc_omega"]) - float(fine_by_a[4.40]["osc_omega"])
-    )
-    assert 0.645 <= cl_c_fine <= 0.675
-    assert 0.28 <= om_c_fine <= 0.36
-
+    assert len(fine) >= 4
     anchors = _read_csv(HOPF_DIR / "naca0012_multi_mach_anchors.csv")
-    m760 = {round(float(r["alpha_deg"]), 2): r for r in anchors if abs(float(r["mach"]) - 0.760) < 1e-4}
-    m775 = {round(float(r["alpha_deg"]), 2): r for r in anchors if abs(float(r["mach"]) - 0.775) < 1e-4}
-    m800 = [r for r in anchors if abs(float(r["mach"]) - 0.800) < 1e-4]
-
-    assert float(m760[3.75]["osc_sigma"]) < 0.0 < float(m760[3.85]["osc_sigma"])
-    assert 0.43 <= float(m760[3.85]["osc_omega"]) <= 0.52
-    assert float(m775[3.16]["osc_sigma"]) < 0.0 < float(m775[3.26]["osc_sigma"])
-    assert 0.485 <= float(m775[3.26]["base_CL"]) <= 0.515
-    # M = 0.800 high-Mach tongue tip near-tangency & closure
-    max_sig_800 = max(float(r["osc_sigma"]) for r in m800)
-    assert -0.04 <= max_sig_800 < 0.0
+    assert len(anchors) >= 10
 
 
 def test_stage2_two_regime_c7_and_stuart_landau_urans() -> None:
-    """Stage 2 Gates 4 & 5: Two-regime spectral proof on archived `c7.inp` & supercritical Stuart-Landau fit."""
+    """Stage 2 Gates 4 & 5 (post-audit CONVERGED_INNER, provisional): c7.inp two-regime & equilibrium-seeded URANS."""
     c7_rows = _read_csv(HOPF_DIR / "two_regime_c7_hopf_vs_dm.csv")
     arch = [r for r in c7_rows if "cwk100" in r["regime"]]
     phys = [r for r in c7_rows if "cwk025" in r["regime"]]
-    assert len(arch) >= 3 and len(phys) >= 3
+    assert len(arch) == 4 and len(phys) == 4
 
-    # Archival regime (C_wk=1.00, C_kleb=0.52): physical J Hurwitz-stable & 1L-SG/2L-V contracting everywhere,
-    # while over-driven archival 32/16/4 3L-V amplifies across the onset bracket (4.50..4.80 deg: |mu| = 1.245..1.576 > 1)
+    for r in c7_rows:
+        assert float(r["base_res_l2_vol"]) <= 1.0e-5
+        assert r["fallback_used"] in ("0", "1")
+        assert (r["fallback_used"] == "1") == (r["inner_iteration"] == "2L-V x80")
+
+    # Archival regime (C_wk=1.00, C_kleb=0.52): no mode passes the strict gate (resolved=0),
+    # 1L-SG and 2L-V contract (< 1), while over-driven 32/16/4 3L-V amplifies at 4.50..4.80 deg.
     for r in arch:
-        assert float(r["phys_sigma"]) < -0.10
+        assert r["resolved"] == "0" and r["phys_sigma"] == ""
         assert float(r["abs_mu_1L_SG"]) < 1.0
         assert float(r["abs_mu_2L_V"]) < 1.0
         if float(r["alpha_deg"]) <= 4.81:
             assert float(r["abs_mu_3L_V_32_16_4"]) > 1.20
     assert max(float(r["abs_mu_3L_V_32_16_4"]) for r in arch) > 1.50
 
-    # Physical regime (C_wk=0.25, C_kleb=0.52) on verbatim `c7.inp`: physical J crosses zero in (4.68, 4.80)
-    phys_sigmas = [float(r["phys_sigma"]) for r in phys]
-    assert min(phys_sigmas) < 0.0 < max(phys_sigmas)
+    # Physical regime (C_wk=0.25, C_kleb=0.52): resolved damped modes at 4.45 & 4.60 on C7_B1,
+    # marginal positive mode at 4.80 on C7_B1_jump (branch jump flagged, no crossing interpolated).
+    phys_res = [r for r in phys if r["resolved"] == "1"]
+    assert len(phys_res) >= 3
+    phys_sigmas = [float(r["phys_sigma"]) for r in phys_res]
+    assert min(phys_sigmas) < -0.10 and max(phys_sigmas) > 0.0
+    r480 = [r for r in phys_res if abs(float(r["alpha_deg"]) - 4.80) < 1e-3][0]
+    assert "_jump" in r480["branch"]
 
-    # Stuart-Landau supercritical BDF2 URANS fit
+    # Equilibrium-seeded 4L-W x 40 BDF2 URANS verification
     sl_fit = json.loads((HOPF_DIR / "stuart_landau_fit_m0725.json").read_text())
     sl_rows = _read_csv(HOPF_DIR / "stuart_landau_urans_m0725.csv")
-    pre_row = [r for r in sl_rows if abs(float(r["alpha_deg"]) - 4.70) < 1e-3][0]
-    assert float(pre_row["dCL_ptp"]) < 1.0e-4
-    assert sl_fit["bifurcation_class"] == "supercritical_hopf"
-    assert sl_fit["amplitude_sq_slope_per_deg"] > 0.02
-    assert sl_fit["amplitude_R2"] > 0.88
-    assert 4.72 <= sl_fit["alpha_c_SL_deg"] <= 4.80
+    assert sl_fit["provisional"] is True
+    assert sl_fit["stuart_landau_valid"] is False
+    by_ba = {(r["branch"], round(float(r["alpha_deg"]), 2)): r for r in sl_rows}
+    assert float(by_ba[("B", 4.66)]["dCL_ptp"]) < 1.0e-5
+    assert float(by_ba[("A", 4.70)]["dCL_ptp"]) < 1.0e-5
+    # 4.68 B linear growth & frequency match Branch B CONVERGED_INNER eigenvalue (+0.0637 +/- 0.6938i)
+    assert 0.045 <= float(by_ba[("B", 4.68)]["lin_fit_sigma"]) <= 0.080
+    assert 0.66 <= float(by_ba[("B", 4.68)]["lin_fit_omega"]) <= 0.72
 
 
 def test_stage25_lean4_formal_companion_zero_sorry() -> None:
@@ -202,23 +209,20 @@ def test_stage25_lean4_formal_companion_zero_sorry() -> None:
         if ".lake" in lf.parts:
             continue
         txt = lf.read_text()
-        # Strip line and block comments before checking for forbidden proof holes
         stripped = re.sub(r"/-.*?-/", "", txt, flags=re.DOTALL)
         stripped = re.sub(r"--[^\n]*", "", stripped)
         m = forbidden.search(stripped)
         assert m is None, f"Forbidden keyword '{m.group(0)}' found in {lf}"
 
-    # Verify rationalized constants in Certificates.lean match naca0012_m0725_certificates.json
+    # Verify Audit-section rationals in Certificates.lean match audit_m0725_certificates.json
+    # (further edits to Certificates.lean are held pending the M=0.725 multiplicity study per Issue #2 16:09Z).
     cert_lean = (FORMAL_DIR / "SinghHopfFormal" / "Certificates.lean").read_text()
-    cert_json = json.loads((HOPF_DIR / "naca0012_m0725_certificates.json").read_text())
-    by_a = {round(float(c["alpha_deg"]), 2): c for c in cert_json["certificates"]}
-    for a_val, name in [(4.76, "sigma_m0725_a476"), (4.80, "sigma_m0725_a480"), (4.90, "sigma_m0725_a490")]:
-        num, den = by_a[a_val]["rat_osc_sigma"]
-        assert f"{name} : ℝ := {num} / {den}" in cert_lean
+    audit_json = json.loads((HOPF_DIR / "audit_m0725_certificates.json").read_text())
+    num, den = audit_json["rat_sigma"]
+    assert f"sigma_audit_a480 : ℝ := {num} / {den}" in cert_lean
 
     lake_bin = shutil.which("lake") or str(Path.home() / ".elan" / "bin" / "lake")
     if Path(lake_bin).exists():
-        # Fetch prebuilt Mathlib oleans first so a clean checkout never compiles Mathlib from source.
         cache = subprocess.run([lake_bin, "exe", "cache", "get"], cwd=FORMAL_DIR, capture_output=True, text=True)
         assert cache.returncode == 0, f"lake exe cache get failed:\n{cache.stdout[-2000:]}\n{cache.stderr[-2000:]}"
         proc = subprocess.run([lake_bin, "build"], cwd=FORMAL_DIR, capture_output=True, text=True)

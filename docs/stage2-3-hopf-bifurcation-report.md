@@ -11,6 +11,8 @@
 > 4. Several literature numbers were wrong or could not be verified; `TP-2485` values are corrected in the audit (experimental onset at `M = 0.725`, `Re_c = 10⁷` is `4.0–4.1°`, not `4.1–4.8°`; Table 4 frequencies span `0.38–0.55` and are in-buffet values).
 > 5. The Lean theorems are conditional statements; one certificate was instantiated on a premise the data contradict and has been removed.
 >
+> **Post-audit provisional update (`AGY-6afe9f10`, 2026-12-31):** See [`post-audit-provisional-status.md`](post-audit-provisional-status.md) for the provisional `CONVERGED_INNER` (`4L-W × 40`) regenerations of `M_∞ = 0.725` (`321×65`), `c7.inp`, and equilibrium-seeded `4.66° B / 4.68° B / 4.70° A` URANS. Stage 2.4, Stage 3, further Lean updates, and the rewrite of this report below are **held** pending the `M_∞ = 0.725` smoothing-width & `641×129` multiplicity study per Issue #2 (`16:09Z`).
+>
 > The text below is otherwise left as written by `AGY-6afe9f10`, except that seven non-existent Lean theorem names in §4 were replaced by the real ones.
 
 ---

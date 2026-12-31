@@ -28,6 +28,7 @@ void compute_spectral_radii(const Grid& g, const Config& cfg, LevelState& st) {
     const double gamma = cfg.gamma;
     const double sigma = cfg.sigma;
     const bool sc1 = cfg.smooth_c1;
+    const double sw = cfg.smooth_c1_width;
 
     #pragma omp parallel for schedule(static)
     for (int j = 0; j < nj; ++j) {
@@ -43,8 +44,10 @@ void compute_spectral_radii(const Grid& g, const Config& cfg, LevelState& st) {
             const double c_xi = a * g.s_avg_xi_mag(i, j);
             const double c_eta = a * g.s_avg_eta_mag(i, j);
 
-            const double lxi = (sc1 ? sabs_zero(u_xi, 1.0e-4 * c_xi + 1.0e-14) : std::abs(u_xi)) + c_xi;
-            const double leta = (sc1 ? sabs_zero(u_eta, 1.0e-4 * c_eta + 1.0e-14) : std::abs(u_eta)) + c_eta;
+            const double d_xi = (sw == 1.0) ? (1.0e-4 * c_xi + 1.0e-14) : (1.0e-4 * sw * c_xi + 1.0e-14);
+            const double d_eta = (sw == 1.0) ? (1.0e-4 * c_eta + 1.0e-14) : (1.0e-4 * sw * c_eta + 1.0e-14);
+            const double lxi = (sc1 ? sabs_zero(u_xi, d_xi) : std::abs(u_xi)) + c_xi;
+            const double leta = (sc1 ? sabs_zero(u_eta, d_eta) : std::abs(u_eta)) + c_eta;
 
             st.lam_xi(i, j) = std::max(lxi, 1e-30);
             st.lam_eta(i, j) = std::max(leta, 1e-30);
@@ -85,7 +88,8 @@ void compute_pressure_switches(const Grid& g, const Config& cfg, LevelState& st)
     const int nj = g.nj;
     constexpr double eps_p = 1e-12;
     const bool sc1 = cfg.smooth_c1;
-    const double dp_smooth = 1.0e-5 * cfg.p_inf();
+    const double sw = cfg.smooth_c1_width;
+    const double dp_smooth = (sw == 1.0) ? (1.0e-5 * cfg.p_inf()) : (1.0e-5 * sw * cfg.p_inf());
 
     #pragma omp parallel for schedule(static)
     for (int j = 0; j < nj; ++j) {
@@ -137,10 +141,11 @@ void compute_dissipation(const Grid& g, const Config& cfg, LevelState& st,
     const bool use_cell_4th = (cfg.jst_4th == "cell");
     const bool use_wall_B3 = (cfg.jst_wall == "B3");
     const bool sc1 = cfg.smooth_c1;
+    const double sw = cfg.smooth_c1_width;
     const double k2 = cfg.k2;
     const double k4 = cfg.k4;
-    constexpr double tau_nu = 1.0e-4;
-    const double tau_e4 = 1.0e-4 * std::max(k4, 1.0e-6);
+    const double tau_nu = (sw == 1.0) ? 1.0e-4 : (1.0e-4 * sw);
+    const double tau_e4 = ((sw == 1.0) ? 1.0e-4 : (1.0e-4 * sw)) * std::max(k4, 1.0e-6);
 
     auto wtilde = [&](int k, int i, int j) -> double {
         if (k == 3 && use_rhoH) return st.W(3, i, j) + st.p(i, j);

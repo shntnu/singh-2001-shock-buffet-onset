@@ -1,9 +1,50 @@
 {
-  "n_fit_points": 5,
-  "alpha_c_SL_deg": 4.762332714042144,
-  "amplitude_sq_slope_per_deg": 0.04580534428614568,
-  "amplitude_R2": 0.9216915673576896,
-  "omega_c_extrapolated": 0.25756027285603234,
-  "domega_dalpha_per_deg": 0.13570639796784506,
-  "bifurcation_class": "supercritical_hopf"
+  "provisional": true,
+  "protocol": "equilibrium_seeded_4LWx40",
+  "n_cases": 4,
+  "n_saturated_oscillating": 1,
+  "stuart_landau_valid": false,
+  "nonlinear_regime": "large_amplitude_slow_scale_relaxation_not_stuart_landau",
+  "cases": [
+    {
+      "branch": "B",
+      "alpha_deg": 4.66,
+      "CL_eq_start": 0.6582926227,
+      "lin_fit_sigma": -0.08887326594100736,
+      "lin_fit_omega": 0.011308718385907397,
+      "tail_dCL_ptp": 7.21499999967179e-07,
+      "tail_omega": 0.0,
+      "status": "damped_equilibrium"
+    },
+    {
+      "branch": "A",
+      "alpha_deg": 4.7,
+      "CL_eq_start": 0.6732636907,
+      "lin_fit_sigma": null,
+      "lin_fit_omega": null,
+      "tail_dCL_ptp": 5.258999999924185e-07,
+      "tail_omega": 0.0,
+      "status": "damped_equilibrium"
+    },
+    {
+      "branch": "B",
+      "alpha_deg": 4.68,
+      "CL_eq_start": 0.6589714786,
+      "lin_fit_sigma": 0.060066491777595016,
+      "lin_fit_omega": 0.6932075467345373,
+      "tail_dCL_ptp": 0.003750774999999984,
+      "tail_omega": 0.2690340177810105,
+      "status": "growing_from_eq"
+    },
+    {
+      "branch": "C",
+      "alpha_deg": 4.8,
+      "CL_eq_start": 0.642635320381,
+      "lin_fit_sigma": 0.15429907328370296,
+      "lin_fit_omega": 0.6743464957038523,
+      "tail_dCL_ptp": 0.482587944615,
+      "tail_omega": 0.2839968421262755,
+      "status": "nonlinear_excursion"
+    }
+  ]
 }

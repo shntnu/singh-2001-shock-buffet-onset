@@ -97,35 +97,44 @@ def plot_fig1_eps_and_sfd(fig_dir: Path) -> Path:
     a_c0 = [float(r["alpha_deg"]) for r in audit_rows]
     cl_c0 = [float(r["CL_c0"]) for r in audit_rows]
 
-    a_full = [float(r["alpha_deg"]) for r in curve_rows]
-    cl_full = [float(r["base_CL"]) for r in curve_rows]
-    sig_full = [float(r["osc_sigma"]) for r in curve_rows]
+    br_colors = {"A": "#1f77b4", "B": "#ff7f0e", "C": "#d62728"}
+    for br_k in ("A", "B", "C"):
+        sub_b = [r for r in curve_rows if r.get("branch", "A") == br_k]
+        if sub_b:
+            ax2.plot([float(r["alpha_deg"]) for r in sub_b], [float(r["base_CL"]) for r in sub_b],
+                     "-", color=br_colors[br_k], lw=1.6, alpha=0.75, label=f"$C^1$ Branch {br_k} equilibria")
 
-    stable_a = [a for a, s in zip(a_full, sig_full) if s <= 0.0]
-    stable_cl = [c for c, s in zip(cl_full, sig_full) if s <= 0.0]
-    unst_a = [a for a, s in zip(a_full, sig_full) if s > 0.0]
-    unst_cl = [c for c, s in zip(cl_full, sig_full) if s > 0.0]
+    res_curve = [r for r in curve_rows if r.get("resolved", "1") == "1" and r["osc_sigma"] != ""]
+    unres_curve = [r for r in curve_rows if r.get("resolved", "1") != "1" or r["osc_sigma"] == ""]
+    stable_r = [r for r in res_curve if float(r["osc_sigma"]) <= 0.0]
+    unst_r = [r for r in res_curve if float(r["osc_sigma"]) > 0.0]
 
-    ax2.plot(a_full, cl_full, "-", color="#888888", lw=1.2, alpha=0.6)
-    ax2.plot(stable_a, stable_cl, "-o", color="#1f77b4", lw=2.0, ms=5.5, label="$C^1$ stable steady branch ($\\sigma < 0$)")
-    ax2.plot(unst_a, unst_cl, "--D", color="#d62728", lw=2.0, ms=5.2, label="$C^1$ unstable equilibrium ($\\mathbf{R}(\\mathbf{W}^*)=\\mathbf{0}$, SFD+JFNK)")
-    ax2.scatter(a_c0, cl_c0, marker="x", s=55, color="#2ca02c", linewidths=1.8, zorder=5, label="Baseline $C^0$ (--smooth_c1 false)")
+    if stable_r:
+        ax2.scatter([float(r["alpha_deg"]) for r in stable_r], [float(r["base_CL"]) for r in stable_r],
+                    marker="o", s=45, color="#1f77b4", zorder=5, label="Resolved stable ($\\sigma \\leq 0$)")
+    if unst_r:
+        ax2.scatter([float(r["alpha_deg"]) for r in unst_r], [float(r["base_CL"]) for r in unst_r],
+                    marker="D", s=42, color="#d62728", zorder=5, label="Resolved unstable ($\\sigma > 0$)")
+    if unres_curve:
+        ax2.scatter([float(r["alpha_deg"]) for r in unres_curve], [float(r["base_CL"]) for r in unres_curve],
+                    marker="o", s=38, facecolor="none", edgecolor="#666666", zorder=4, label="Unresolved ($\\eta_P > 5\\times 10^{-2}$)")
+    ax2.scatter(a_c0, cl_c0, marker="x", s=55, color="#2ca02c", linewidths=1.8, zorder=6, label="Baseline $C^0$ (--smooth_c1 false)")
 
     urans_path = HOPF_DIR / "stuart_landau_urans_m0725.csv"
     if urans_path.exists():
-        urows = [r for r in read_csv(urans_path) if r["status"] == "limit_cycle"]
+        urows = [r for r in read_csv(urans_path) if r["status"] in ("limit_cycle", "nonlinear_excursion")]
         if urows:
             ua = [float(r["alpha_deg"]) for r in urows]
             ucl = [float(r["CL_mean"]) for r in urows]
             uhalf = [float(r["dCL_half_amp"]) for r in urows]
             ax2.errorbar(ua, ucl, yerr=uhalf, fmt="s", color="#9467bd", ms=4.5, capsize=3, lw=1.2,
-                         label="BDF2 URANS time-mean $\\overline{C_L} \\pm \\Delta C_L/2$")
+                         label="Eq.-seeded URANS tail $\\overline{C_L} \\pm \\Delta C_L/2$")
 
     ax2.set_xlabel("Angle of attack $\\alpha$ (deg)")
     ax2.set_ylabel("Lift coefficient $C_L$")
-    ax2.set_title("(b) SFD+JFNK Unstable Equilibrium Continuation ($M_\\infty=0.725, Re_c=10^7$)")
+    ax2.set_title("(b) Coexisting Steady Branches A/B/C ($M_\\infty=0.725$, PROVISIONAL)")
     ax2.grid(True, alpha=0.3)
-    ax2.legend(loc="lower left")
+    ax2.legend(loc="lower left", fontsize=7.3)
 
     fig.tight_layout()
     out = fig_dir / "hopf_fig1_eps_and_sfd.png"
@@ -137,81 +146,88 @@ def plot_fig1_eps_and_sfd(fig_dir: Path) -> Path:
 def plot_fig2_m0725_hopf_crossing(fig_dir: Path) -> Path:
     rows = read_csv(HOPF_DIR / "naca0012_m0725_hopf_curve.csv")
     cert = json.loads((HOPF_DIR / "naca0012_m0725_certificates.json").read_text())
-    fine_rows = read_csv(HOPF_DIR / "naca0012_641x129_hopf_bracket.csv")
+    fine_rows = [r for r in read_csv(HOPF_DIR / "naca0012_641x129_hopf_bracket.csv") if r.get("resolved", "1") == "1" and r["osc_sigma"] != ""]
     spec_rows = read_csv(HOPF_DIR / "naca0012_m0725_spectrum_critical.csv")
 
-    full_r = [r for r in rows if r["lin_bl_mode"] == "full"]
+    full_r = [r for r in rows if r["lin_bl_mode"] == "full" and r.get("resolved", "1") == "1" and r["osc_sigma"] != ""]
     froz_r = [r for r in rows if r["lin_bl_mode"] == "frozen"]
     hc = cert["hopf_crossing"]
 
     fig, axes = plt.subplots(1, 3, figsize=(16.0, 5.1), dpi=200)
     ax_a, ax_b, ax_c = axes
 
-    # (a) Critical complex plane spectrum + eigenvalue locus
-    phys_spec = [r for r in spec_rows if int(r["is_physical"]) == 1]
+    # (a) Critical complex plane spectrum + per-branch resolved eigenvalue locus
+    phys_spec = [r for r in spec_rows if int(r.get("is_physical", "1")) == 1]
     sp_sig = [float(r["sigma"]) for r in phys_spec]
     sp_om = [float(r["omega"]) for r in phys_spec]
     ax_a.axvline(0.0, color="black", ls="--", lw=1.1)
-    ax_a.scatter(sp_sig, sp_om, c="#7f7f7f", s=34, alpha=0.75, label="Secondary physical modes ($\\pm\\omega$)")
+    ax_a.scatter(sp_sig, sp_om, c="#7f7f7f", s=34, alpha=0.75, label="Arnoldi Ritz pairs ($\\pm\\omega$)")
     ax_a.scatter(sp_sig, [-w for w in sp_om], c="#7f7f7f", s=34, alpha=0.75)
 
     loc_sig = [float(r["osc_sigma"]) for r in full_r]
     loc_om = [float(r["osc_omega"]) for r in full_r]
     loc_al = [float(r["alpha_deg"]) for r in full_r]
     sc = ax_a.scatter(loc_sig, loc_om, c=loc_al, cmap="coolwarm", s=62, edgecolor="black", linewidth=0.6, zorder=5,
-                      label="Leading buffet branch $+\\omega(\\alpha)$")
-    ax_a.plot(loc_sig, loc_om, "-", color="#333333", lw=1.2, zorder=4)
+                      label="Resolved oscillatory modes $+\\omega(\\alpha)$")
     ax_a.scatter(loc_sig, [-w for w in loc_om], c=loc_al, cmap="coolwarm", s=50, edgecolor="black", linewidth=0.5, zorder=5)
-    ax_a.plot(loc_sig, [-w for w in loc_om], "-", color="#333333", lw=1.0, alpha=0.7, zorder=4)
     cb = fig.colorbar(sc, ax=ax_a, pad=0.02)
     cb.set_label("$\\alpha$ (deg)")
     ax_a.set_xlabel("Growth rate $\\sigma = \\mathrm{Re}(\\lambda)$ ($U_\\infty / c$)")
     ax_a.set_ylabel("Angular frequency $\\omega = \\mathrm{Im}(\\lambda)$ ($U_\\infty / c$)")
-    ax_a.set_title("(a) Isolated Complex-Conjugate Hopf Crossing")
+    ax_a.set_title("(a) Resolved Spectrum ($4\\mathrm{L}\\text{-W}\\times 40$, PROVISIONAL)")
     ax_a.grid(True, alpha=0.3)
     ax_a.legend(loc="upper left", fontsize=7.5)
 
-    # (b) Growth rate sigma(alpha): Full BL vs Frozen BL vs 641x129
+    # (b) Per-branch growth rate sigma(alpha): Branches A, B, C (no cross-branch lines!)
     ax_b.axhline(0.0, color="black", ls="--", lw=1.1)
-    ax_b.axvspan(4.70, 4.80, color="#ffe8cc", alpha=0.65, label="WP4.2 URANS bracket $(4.70^\\circ, 4.80^\\circ)$")
-    ax_b.plot([float(r["alpha_deg"]) for r in full_r], [float(r["osc_sigma"]) for r in full_r],
-              "-o", color="#d62728", lw=2.1, ms=5.2, label="Full BL ($\\delta\\mu_t \\neq 0$, $321\\times 65$)")
-    if froz_r:
-        ax_b.plot([float(r["alpha_deg"]) for r in froz_r], [float(r["osc_sigma"]) for r in froz_r],
-                  "--s", color="#1f77b4", lw=1.8, ms=5.0, label="Frozen-$\\mu_t$ ($\\delta\\mu_t = 0$, $321\\times 65$)")
+    ax_b.axvspan(4.62, 4.78, color="#ffe8cc", alpha=0.55, label="Coexistence band ($4.62^\\circ\\text{–}4.78^\\circ$)")
+    br_styles = {"A": ("#1f77b4", "o"), "B": ("#ff7f0e", "s"), "C": ("#d62728", "D")}
+    for br_k, (col_b, mk_b) in br_styles.items():
+        sub_b = [r for r in full_r if r.get("branch", "B") == br_k]
+        if sub_b:
+            ax_b.plot([float(r["alpha_deg"]) for r in sub_b], [float(r["osc_sigma"]) for r in sub_b],
+                      f"-{mk_b}", color=col_b, lw=1.9, ms=5.2, label=f"Full BL Branch {br_k} ($321\\times 65$)")
+    froz_osc = [r for r in froz_r if r.get("resolved", "0") == "1" and r["osc_sigma"] != ""]
+    if froz_osc:
+        ax_b.plot([float(r["alpha_deg"]) for r in froz_osc], [float(r["osc_sigma"]) for r in froz_osc],
+                  "--v", color="#17becf", lw=1.6, ms=5.0, label="Frozen-$\\mu_t$ resolved osc.")
     if fine_rows:
         ax_b.plot([float(r["alpha_deg"]) for r in fine_rows], [float(r["osc_sigma"]) for r in fine_rows],
-                  "-.^", color="#2ca02c", lw=1.8, ms=5.2, label="Full BL ($2\\times$ fine $641\\times 129$)")
+                  "-.^", color="#2ca02c", lw=1.6, ms=5.0, label="$641\\times 129$ (provisional)")
     if hc.get("found"):
-        ax_b.axvline(hc["alpha_c_deg"], color="#d62728", ls=":", lw=1.3)
-        ax_b.text(hc["alpha_c_deg"] + 0.015, -0.18,
-                  f"$\\alpha_c = {hc['alpha_c_deg']:.3f}^\\circ$\n$d\\sigma/d\\alpha = +{hc['dsigma_dalpha_per_deg']:.2f}$/deg",
-                  color="#b01010", fontsize=8.0)
+        ax_b.axvline(hc["alpha_c_deg"], color="#ff7f0e", ls=":", lw=1.4)
+        ax_b.text(hc["alpha_c_deg"] + 0.01, -0.055,
+                  f"Branch B crossing\n$\\alpha_c \\approx {hc['alpha_c_deg']:.3f}^\\circ$",
+                  color="#b05000", fontsize=7.8)
     ax_b.set_xlabel("Angle of attack $\\alpha$ (deg)")
-    ax_b.set_ylabel("Leading oscillatory growth rate $\\sigma$ ($U_\\infty / c$)")
-    ax_b.set_title("(b) Transversal Crossing & Frozen-$\\mu_t$ Stabilization")
+    ax_b.set_ylabel("Resolved oscillatory growth rate $\\sigma$ ($U_\\infty / c$)")
+    ax_b.set_title("(b) Per-Branch $\\sigma(\\alpha)$ (Frozen-$\\mu_t$: no osc. resolved, real $\\sigma\\approx +1.0$)")
     ax_b.grid(True, alpha=0.3)
-    ax_b.legend(loc="upper left", fontsize=7.6)
+    ax_b.legend(loc="upper left", fontsize=7.2)
 
-    # (c) Reduced frequency omega(alpha) vs URANS & Crouch
-    ax_c.plot([float(r["alpha_deg"]) for r in full_r], [float(r["osc_omega"]) for r in full_r],
-              "-o", color="#d62728", lw=2.0, ms=5.0, label="Eigenvalue $\\omega(\\alpha)$ ($321\\times 65$)")
-    if fine_rows:
-        ax_c.plot([float(r["alpha_deg"]) for r in fine_rows], [float(r["osc_omega"]) for r in fine_rows],
-                  "-.^", color="#2ca02c", lw=1.8, ms=5.0, label="Eigenvalue $\\omega(\\alpha)$ ($641\\times 129$)")
+    # (c) Per-branch reduced frequency omega(alpha) vs equilibrium-seeded URANS
+    for br_k, (col_b, mk_b) in br_styles.items():
+        sub_b = [r for r in full_r if r.get("branch", "B") == br_k]
+        if sub_b:
+            ax_c.plot([float(r["alpha_deg"]) for r in sub_b], [float(r["osc_omega"]) for r in sub_b],
+                      f"-{mk_b}", color=col_b, lw=1.9, ms=5.0, label=f"Eigenvalue $\\omega$ Branch {br_k}")
     urans_p = HOPF_DIR / "stuart_landau_urans_m0725.csv"
     if urans_p.exists():
-        ur = [r for r in read_csv(urans_p) if r["status"] == "limit_cycle"]
-        if ur:
-            ax_c.plot([float(r["alpha_deg"]) for r in ur], [float(r["omega_lc"]) for r in ur],
-                      "s", color="#9467bd", ms=6.0, label="BDF2 URANS limit-cycle $\\omega_{\\mathrm{LC}}$")
+        ur_lin = [r for r in read_csv(urans_p) if r.get("lin_fit_omega", "") != "" and float(r["lin_fit_omega"]) > 0.2]
+        if ur_lin:
+            ax_c.scatter([float(r["alpha_deg"]) for r in ur_lin], [float(r["lin_fit_omega"]) for r in ur_lin],
+                         marker="*", s=110, color="black", zorder=6, label="Eq.-URANS linear-phase $\\omega_{\\mathrm{fit}}$")
+        ur_nl = [r for r in read_csv(urans_p) if r["status"] in ("limit_cycle", "nonlinear_excursion") and float(r["omega_lc"]) > 0.0]
+        if ur_nl:
+            ax_c.plot([float(r["alpha_deg"]) for r in ur_nl], [float(r["omega_lc"]) for r in ur_nl],
+                      "s", color="#9467bd", ms=6.0, label="Eq.-URANS nonlinear tail $\\omega$")
     ax_c.axhspan(0.28, 0.35, color="#e6f5d0", alpha=0.6,
                  label="WP4.2 URANS band ($0.28\\text{–}0.35$; inner iterations unconverged, see audit)")
     ax_c.set_xlabel("Angle of attack $\\alpha$ (deg)")
     ax_c.set_ylabel("Reduced frequency $\\bar{f} = \\omega c / U_\\infty$ (rad)")
-    ax_c.set_title("(c) Modal Frequency $\\omega(\\alpha)$ vs. Physical URANS")
+    ax_c.set_title("(c) Linear $\\omega(\\alpha)$ vs. Nonlinear Slow-Scale Response")
     ax_c.grid(True, alpha=0.3)
-    ax_c.legend(loc="upper left", fontsize=7.6)
+    ax_c.legend(loc="lower left", fontsize=7.2)
 
     fig.tight_layout()
     out = fig_dir / "hopf_fig2_m0725_hopf_crossing.png"
@@ -322,17 +338,30 @@ def plot_fig4_two_regime_c7(fig_dir: Path) -> Path:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 5.3), dpi=200)
 
     ax1.axhline(0.0, color="black", ls="--", lw=1.1)
-    ax1.plot([float(r["alpha_deg"]) for r in arch], [float(r["phys_sigma"]) for r in arch],
-             "-s", color="#1f77b4", lw=2.0, ms=5.5,
-             label="Archival closure ($C_{wk}=1.00, C_{\\mathrm{kleb}}=0.52$): $\\sigma < 0$")
-    ax1.plot([float(r["alpha_deg"]) for r in phys], [float(r["phys_sigma"]) for r in phys],
-             "-o", color="#d62728", lw=2.0, ms=5.5,
-             label="Physical closure ($C_{wk}=0.25, C_{\\mathrm{kleb}}=0.52$): Hopf crossing")
+    arch_res = [r for r in arch if r.get("resolved", "1") == "1" and r["phys_sigma"] != ""]
+    arch_est = [r for r in arch if r.get("resolved", "1") != "1" and r.get("est_sigma", "") != ""]
+    if arch_res:
+        ax1.plot([float(r["alpha_deg"]) for r in arch_res], [float(r["phys_sigma"]) for r in arch_res],
+                 "s", color="#1f77b4", ms=6.0, label="Archival ($C_{wk}=1.00$): resolved")
+    if arch_est:
+        ax1.scatter([float(r["alpha_deg"]) for r in arch_est], [float(r["est_sigma"]) for r in arch_est],
+                    marker="s", s=45, facecolor="none", edgecolor="#1f77b4", lw=1.5,
+                    label="Archival ($C_{wk}=1.00$): unresolved est. ($\\eta_P > 0.05$)")
+
+    # Group physical c7.inp resolved points by branch so branch jumps are not joined by lines
+    phys_res = [r for r in phys if r.get("resolved", "1") == "1" and r["phys_sigma"] != ""]
+    branches_p = sorted({r.get("branch", "C7_B1") for r in phys_res})
+    for idx_b, br_p in enumerate(branches_p):
+        sub_p = [r for r in phys_res if r.get("branch", "C7_B1") == br_p]
+        ax1.plot([float(r["alpha_deg"]) for r in sub_p], [float(r["phys_sigma"]) for r in sub_p],
+                 "-o" if len(sub_p) > 1 else "D", color="#d62728", lw=1.9, ms=5.8,
+                 label=f"Physical ($C_{{wk}}=0.25$) {br_p}: resolved")
+
     ax1.set_xlabel("Angle of attack $\\alpha$ (deg) on archived NAL c7.inp mesh")
     ax1.set_ylabel("Physical Jacobian growth rate $\\sigma(\\mathbf{J})$ ($U_\\infty / c$)")
-    ax1.set_title("(a) Continuous Physical Spectrum $\\lambda(\\mathbf{J})$ on c7.inp ($M_\\infty=0.725$)")
+    ax1.set_title("(a) Continuous Spectrum $\\lambda(\\mathbf{J})$ on c7.inp ($M_\\infty=0.725$, PROVISIONAL)")
     ax1.grid(True, alpha=0.3)
-    ax1.legend(loc="upper left")
+    ax1.legend(loc="lower right", fontsize=7.6)
 
     ax2.axhline(1.0, color="black", ls="--", lw=1.1, label="Discrete stability circle $|\\mu(D\\mathcal{M})| = 1$")
     for sub, pfx, col_base, ls in [
@@ -374,52 +403,53 @@ def plot_fig5_stuart_landau(fig_dir: Path) -> Path:
 
     by_a: dict[str, tuple[list[float], list[float]]] = {}
     for r in ts_rows:
-        t_l, cl_l = by_a.setdefault(r["alpha_deg"], ([], []))
+        lbl = f"{r.get('branch', '')} {r['alpha_deg']}".strip()
+        t_l, cl_l = by_a.setdefault(lbl, ([], []))
         t_l.append(float(r["t_star"]))
         cl_l.append(float(r["CL"]))
     palette = ["#1f77b4", "#2ca02c", "#ff7f0e", "#d62728", "#9467bd", "#8c564b"]
-    for idx, k in enumerate(sorted(by_a, key=float)):
-        ax_a.plot(by_a[k][0], by_a[k][1], lw=1.35, color=palette[idx % len(palette)], label=f"$\\alpha={k}^\\circ$")
+    for idx, k in enumerate(by_a):
+        ax_a.plot(by_a[k][0], by_a[k][1], lw=1.35, color=palette[idx % len(palette)], label=f"{k}$^\\circ$")
     ax_a.set_xlabel("Physical convective time $t^* = t U_\\infty / c$")
     ax_a.set_ylabel("Lift coefficient $C_L(t^*)$")
-    ax_a.set_title("(a) BDF2 Physical URANS Limit-Cycle Saturation ($M_\\infty=0.725$)")
+    ax_a.set_title("(a) Equilibrium-Seeded $4\\mathrm{L}\\text{-W}\\times 40$ BDF2 URANS ($M_\\infty=0.725$)")
     ax_a.grid(True, alpha=0.3)
-    ax_a.legend(loc="lower left", ncol=2, fontsize=7.6)
+    ax_a.legend(loc="lower left", ncol=1, fontsize=7.6)
 
-    al_all = np.array([float(r["alpha_deg"]) for r in urows])
-    amp2_all = np.array([float(r["dCL_half_amp_sq"]) for r in urows])
-    ax_b.scatter(al_all, amp2_all, s=55, color="#d62728", edgecolor="black", zorder=5, label="BDF2 URANS $(\\Delta C_L / 2)^2$")
-    if fit and "amplitude_sq_slope_per_deg" in fit:
-        sl = fit["amplitude_sq_slope_per_deg"]
-        ac_sl = fit["alpha_c_SL_deg"]
-        x_line = np.linspace(min(ac_sl, al_all.min()), al_all.max() + 0.02, 100)
-        y_line = np.maximum(0.0, sl * (x_line - ac_sl))
-        ax_b.plot(x_line, y_line, "--", color="#1f77b4", lw=1.9,
-                  label=f"Stuart–Landau fit ($\\alpha_{{c,\\mathrm{{SL}}}}={ac_sl:.3f}^\\circ, R^2={fit['amplitude_R2']:.3f}$)")
+    # (b) Linear-phase growth rate fit vs eigenvalue
+    fit_r = [r for r in urows if r.get("lin_fit_sigma", "") != ""]
+    ax_b.axhline(0.0, color="black", ls="--", lw=1.0)
+    if fit_r:
+        ax_b.scatter([float(r["alpha_deg"]) for r in fit_r], [float(r["lin_fit_sigma"]) for r in fit_r],
+                     s=65, color="#d62728", edgecolor="black", zorder=5, label="URANS linear-phase $\\sigma_{\\mathrm{fit}}$")
     if hc.get("found"):
         ax_b.axvline(hc["alpha_c_deg"], color="#2ca02c", ls=":", lw=1.6,
-                     label=f"Linear Hopf $\\alpha_c = {hc['alpha_c_deg']:.3f}^\\circ$")
+                     label=f"Branch B crossing $\\alpha_c \\approx {hc['alpha_c_deg']:.3f}^\\circ$")
     ax_b.set_xlabel("Angle of attack $\\alpha$ (deg)")
-    ax_b.set_ylabel("Squared half-amplitude $(\\Delta C_L / 2)^2$")
-    ax_b.set_title("(b) Supercritical Stuart–Landau Amplitude Law $|A|^2 \\propto \\alpha - \\alpha_c$")
+    ax_b.set_ylabel("Linear growth rate $\\sigma_{\\mathrm{fit}}$ ($U_\\infty / c$)")
+    ax_b.set_title("(b) Equilibrium-Seeded Linear Growth Rate Verification (PROVISIONAL)")
     ax_b.grid(True, alpha=0.3)
     ax_b.legend(loc="upper left", fontsize=7.6)
 
-    lc_u = [r for r in urows if r["status"] == "limit_cycle"]
-    if lc_u:
-        ax_c.plot([float(r["alpha_deg"]) for r in lc_u], [float(r["omega_lc"]) for r in lc_u],
-                  "-s", color="#9467bd", lw=1.9, ms=5.5, label="URANS limit-cycle $\\omega_{\\mathrm{LC}}(\\alpha)$")
+    # (c) Linear-phase frequency vs nonlinear excursion frequency
+    om_lin = [r for r in urows if r.get("lin_fit_omega", "") != "" and float(r["lin_fit_omega"]) > 0.1]
+    om_nl = [r for r in urows if r["status"] in ("limit_cycle", "nonlinear_excursion") and float(r["omega_lc"]) > 0.0]
+    if om_lin:
+        ax_c.scatter([float(r["alpha_deg"]) for r in om_lin], [float(r["lin_fit_omega"]) for r in om_lin],
+                     marker="*", s=120, color="#1f77b4", edgecolor="black", zorder=6,
+                     label="URANS linear-phase $\\omega_{\\mathrm{fit}}$ ($0.67\\text{–}0.69$)")
+    if om_nl:
+        ax_c.scatter([float(r["alpha_deg"]) for r in om_nl], [float(r["omega_lc"]) for r in om_nl],
+                     marker="s", s=65, color="#9467bd", zorder=5,
+                     label="URANS large-amplitude tail $\\omega$ ($\\approx 0.28$, non-SL)")
     if hc.get("found"):
-        ax_c.scatter([hc["alpha_c_deg"]], [hc["omega_c"]], marker="*", s=140, color="#2ca02c", edgecolor="black",
-                     zorder=6, label=f"Linear Hopf $\\omega_c = {hc['omega_c']:.3f}$")
-    if fit and math.isfinite(fit.get("omega_c_extrapolated", math.nan)):
-        ax_c.scatter([fit["alpha_c_SL_deg"]], [fit["omega_c_extrapolated"]], marker="D", s=65, color="#1f77b4",
-                     zorder=5, label=f"SL extrapolated $\\omega_0 = {fit['omega_c_extrapolated']:.3f}$")
+        ax_c.scatter([hc["alpha_c_deg"]], [hc["omega_c"]], marker="D", s=70, color="#2ca02c", edgecolor="black",
+                     zorder=6, label=f"Linear Branch B $\\omega_c \\approx {hc['omega_c']:.3f}$")
     ax_c.set_xlabel("Angle of attack $\\alpha$ (deg)")
-    ax_c.set_ylabel("Angular reduced frequency $\\omega = 2\\pi / T^*$")
-    ax_c.set_title("(c) Nonlinear Frequency Shift $\\omega(\\alpha) - \\omega_c$")
+    ax_c.set_ylabel("Angular reduced frequency $\\omega c / U_\\infty$ (rad)")
+    ax_c.set_title("(c) Linear Eigenfrequency vs. Slow-Scale Nonlinear Excursion")
     ax_c.grid(True, alpha=0.3)
-    ax_c.legend(loc="best", fontsize=7.6)
+    ax_c.legend(loc="best", fontsize=7.4)
 
     fig.tight_layout()
     out = fig_dir / "hopf_fig5_stuart_landau_urans.png"

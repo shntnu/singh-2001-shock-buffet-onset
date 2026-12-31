@@ -112,6 +112,7 @@ struct Config {
     std::string mode = "steady";             // "steady", "stability", "dm_multipliers", "eps_audit", "canonical_test"
     bool smooth_c1 = false;                  // C^1/C^inf smoothing of piecewise-C^0 JST/BL/BC switches (default false)
     double smooth_bl_temp = 0.004;           // relative Boltzmann temperature for smooth BL peak localization
+    double smooth_c1_width = 1.0;            // dimensionless multiplier scaling all smooth_c1 transition widths (default 1.0)
     double sfd_chi = 0.0;                    // Encapsulated SFD gain chi (0 = disabled)
     double sfd_delta = 150.0;                // Encapsulated SFD low-pass filter width Delta
     int jfnk_iters = 0;                      // Optional Newton-FGMRES polishing iterations after steady/SFD (0 = off)

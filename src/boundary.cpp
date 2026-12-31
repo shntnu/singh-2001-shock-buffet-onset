@@ -106,7 +106,8 @@ void compute_riemann_state(double r_int, double u_int, double v_int, double p_in
             s_b = p_int / std::pow(r_int, g);
         }
     } else {
-        const double z = std::clamp(vn_b / (1.0e-3 * a_inf), -60.0, 60.0);
+        const double bw = (cfg.smooth_c1_width == 1.0) ? (1.0e-3 * a_inf) : (1.0e-3 * cfg.smooth_c1_width * a_inf);
+        const double z = std::clamp(vn_b / bw, -60.0, 60.0);
         const double w_out = 1.0 / (1.0 + std::exp(-z));
         const double w_in = 1.0 - w_out;
         const double utx_in = u_ref - vn_ref * nx;

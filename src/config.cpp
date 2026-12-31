@@ -132,6 +132,7 @@ void set_kv(Config& cfg, const std::string& key, const std::string& val) {
     else if (key == "mode") cfg.mode = val;
     else if (key == "smooth_c1") cfg.smooth_c1 = parse_bool(val);
     else if (key == "smooth_bl_temp") cfg.smooth_bl_temp = std::stod(val);
+    else if (key == "smooth_c1_width") cfg.smooth_c1_width = std::max(1.0e-3, std::stod(val));
     else if (key == "sfd_chi") cfg.sfd_chi = std::stod(val);
     else if (key == "sfd_delta") cfg.sfd_delta = std::stod(val);
     else if (key == "jfnk_iters") cfg.jfnk_iters = std::max(0, std::stoi(val));
