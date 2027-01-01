@@ -187,7 +187,7 @@ Table 5.1 lists the `5` states tested on `321 × 65` with turbulent eddy viscosi
 
 Table 6.1 compares propagator eigenvalues and leading pseudo-time iteration-map multipliers $|\mu(D\mathcal{M})|$ (`--mode dm_multipliers` for `1L-SG`, `2L-V`, and `cod1.f`'s `32/16/4` `3L-V` schedule) on the verbatim archived NAL `c7.inp` `321 × 65` mesh ([`two_regime_c7_hopf_vs_dm.csv`](../../experiments/hopf_extension/two_regime_c7_hopf_vs_dm.csv), [`figures/extension-hopf/hopf_fig4_two_regime_c7.png`](../../figures/extension-hopf/hopf_fig4_two_regime_c7.png)):
 
-| Regime | Branch | `α` (deg) | `C_L` | `‖F(W*)‖_L2` | Inner Schedule | `fallback_used` | `resolved` | `σ_P` | `ω_P` | `η_P` | `σ_RQ` | `‖Jv - λv‖_2` | `|μ(1L-SG)|` | `|μ(2L-V)|` | `|μ(3L-V 32/16/4)|` |
+| Regime | Branch | `α` (deg) | `C_L` | `‖F(W*)‖_L2` | Inner Schedule | `fallback_used` | `resolved` | `σ_P` | `ω_P` | `η_P` | `σ_RQ` | `‖Jv - λv‖_2` | `\|μ(1L-SG)\|` | `\|μ(2L-V)\|` | `\|μ(3L-V 32/16/4)\|` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `cwk100_ck052_archival` | `C7_B1` | `4.50` | `0.676517` | `7.1798e-07` | `4L-W x40` | `0` | `0` | — | — | *(est `-0.7531, 1.5274`, `1.09e-01`)* | — | — | `0.937697` | `0.979803` | `1.328519` |
 | `cwk100_ck052_archival` | `C7_B1` | `4.80` | `0.707016` | `7.7143e-07` | `4L-W x40` | `0` | `0` | — | — | *(est `-0.7735, 1.4664`, `1.43e-01`)* | — | — | `0.935746` | `0.980087` | `1.575457` |
