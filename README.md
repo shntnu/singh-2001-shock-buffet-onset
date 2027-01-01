@@ -88,7 +88,13 @@ paper/supplement/nal-code/build.sh && OMP_NUM_THREADS=1 uv run python experiment
 
 ## Follow-On Research Extension ([Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2))
 
-With the core Singh (2001) reproduction and multi-session audit ([Issue #1](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/1)) closed on `main`, follow-on linearized-RANS Hopf eigenvalue tracking and multi-airfoil mapping are tracked in **[Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2)** (to be executed on a dedicated `research/hopf-bifurcation` branch per [`AGENTS.md`](AGENTS.md)). Note that `main` already provides BDF2 point-implicit physical dual-time URANS (`--dual_time_dt` with `SGHBDF02` restarts, `WP4.2`), upward/downward zero-hysteresis continuation (`WP2.2`), $641\times 129$ fine-grid baselines (`WP4.1`), modular spatial residual / Baldwin–Lomax $\mu_t$-freeze controls (`src/`), and both our algebraic C-grids and Singh's archived `c7.inp`.
+**Status: completed and closed 2027-01-01; deliberately not merged into `main`.** The work is preserved on the [`research/hopf-bifurcation`](https://github.com/shntnu/singh-2001-shock-buffet-onset/tree/research/hopf-bifurcation) branch (final commit [`f4f695b`](https://github.com/shntnu/singh-2001-shock-buffet-onset/commit/f4f695bbc5f9d15a3fd64481416c82fa517e872a)); do not delete that branch. Start with the [final report](https://github.com/shntnu/singh-2001-shock-buffet-onset/blob/f4f695bbc5f9d15a3fd64481416c82fa517e872a/docs/stage2-3-hopf-bifurcation-report.md).
+
+- **Result (partial positive):** at $M_\infty = 0.725$ a physical oscillatory linear instability is verified, with eigenvalues matching time-domain growth at $4.68^\circ$ and $4.80^\circ$ on $321\times 65$. Multiple steady branches coexist near onset, so this discretisation does not define a single grid-independent $\alpha_c$.
+- **Not delivered:** multi-Mach and multi-airfoil Hopf mapping was retired; its first-pass results are unconverged and should not be cited.
+- **Caveat for `main`:** the `WP4.2` BDF2 URANS runs used under-converged inner iterations, so their oscillation amplitudes and zero-hysteresis conclusion need re-checking (see the report, §3.2). The `main` results and documents have not been revised.
+
+Note that `main` already provides BDF2 point-implicit physical dual-time URANS (`--dual_time_dt` with `SGHBDF02` restarts, `WP4.2`), upward/downward zero-hysteresis continuation (`WP2.2`), $641\times 129$ fine-grid baselines (`WP4.1`), modular spatial residual / Baldwin–Lomax $\mu_t$-freeze controls (`src/`), and both our algebraic C-grids and Singh's archived `c7.inp`.
 
 ---
 
