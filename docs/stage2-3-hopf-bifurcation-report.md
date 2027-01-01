@@ -56,7 +56,7 @@ Table 3.1 combines [`naca0012_m0725_hopf_curve.csv`](../experiments/hopf_extensi
 | `C` | `4.90` | `0.645850` | `0.4210` | `3.4361e-06` | `4L-W x40` | `0` | `1` | `+0.209858` | `0.499189` | `5.9187e-04` | `+0.214499` | `0.496479` | `3.9828e-02` |
 
 Key findings on `321 × 65`:
-- **Steady states are not unique near onset:** Three lift levels (`A`, `B`, `C`), separated by one mid-chord streamwise grid cell in sonic shock location (`Δx_s/c ≈ 0.0074–0.0107` vs. `Δx_cell = 0.02106`), overlap across **`4.62°–4.78°`**. At `α = 4.70°`, linearly damped Branch A (`C_L = 0.673264, σ_P = -0.061879`) coexists with linearly unstable Branch B (`C_L = 0.659525, σ_P = +0.093762`); at `α = 4.76°`, damped/unresolved Branch B (`C_L = 0.661479`) coexists with Branch C (`C_L = 0.642238`). Every converged, resolved state at `α ≥ 4.80°` is linearly unstable (`σ_P ≥ +0.152`).
+- **Steady states are not unique near onset:** Three lift levels (`A`, `B`, `C`), separated by 0.35–0.51 of a mid-chord streamwise grid cell in sonic shock location (`Δx_s/c ≈ 0.0074–0.0107` vs. `Δx_cell = 0.02106`), overlap across **`4.62°–4.78°`**. At `α = 4.70°`, linearly damped Branch A (`C_L = 0.673264, σ_P = -0.061879`) coexists with linearly unstable Branch B (`C_L = 0.659525, σ_P = +0.093762`); at `α = 4.76°`, damped/unresolved Branch B (`C_L = 0.661479`) coexists with Branch C (`C_L = 0.642238`). Every converged, resolved state at `α ≥ 4.80°` is linearly unstable (`σ_P ≥ +0.152`).
 - **Same-branch sign change in `[4.66°, 4.68°]` on Branch B:** Along Branch B, `σ_P` changes sign from `-0.038148` (`ω_P = 0.677506`) at `4.66°` to `+0.063677` (`ω_P = 0.693779`) at `4.68°`, and remains positive at `4.70°` (`+0.093762, ω_P = 0.693480`), with backward continuation from `4.68°` recovering the `4.66°` Branch B equilibrium. Because `B` at `4.62°` is neutral within method accuracy (`σ_P = +0.001433, η_P = 9.29e-3`), dips to `-0.066909` at `4.64°`, and coexists with Branch A and Branch C across `4.62°–4.78°`, we report the **bracket `[4.66°, 4.68°]`** rather than a four-digit `α_c`, and note that it is a sign change on Branch B, **not** *the* onset angle of the discretization.
 - **2D oscillatory eigenmode structure:** As shown in [`figures/hopf_fig3_critical_eigenmode_2d.png`](../figures/hopf_fig3_critical_eigenmode_2d.png) ([`naca0012_m0725_eigenmode_nearfield.npz`](../experiments/hopf_extension/naca0012_m0725_eigenmode_nearfield.npz), [`naca0012_m0725_eigenmode_surface_critical.csv`](../experiments/hopf_extension/naca0012_m0725_eigenmode_surface_critical.csv)), the oscillatory mode on Branch B is strongly one-sided, peaking at the upper-surface shock foot (`x/c ≈ 0.43`) and separated upper shear layer with upper-shock surface pressure amplitude exceeding the lower surface by more than `4×`.
 
@@ -241,7 +241,7 @@ make hopf-formal
 # Regenerate all Stage 2 M=0.725 Hopf, audit, and multiplicity figures offline from tracked CSV/JSON/NPZ files
 make hopf-figures
 
-# Run full pytest verification suite (41 baseline + 8 Hopf + 5 independent audit tests)
+# Run full pytest verification suite (41 baseline + 9 Hopf + 5 independent audit tests)
 make verify
 
 # Re-run the independent M=0.725 inner-convergence, branch-tracking & equilibrium-URANS audit (~3 h)
