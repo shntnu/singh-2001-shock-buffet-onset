@@ -575,7 +575,7 @@ experiments/
    - **Laminar NACA 0012 ($M_\infty = 0.50, Re = 5000, \alpha = 0^\circ$, full NS without turbulence model):** Verify against Swanson & Turkel (1987, p. 60, Figs. 5–8): symmetric separation on upper/lower surfaces at **$x/c \approx 0.811$**, symmetric wake recirculation bubble, and zero trailing-edge pressure recovery. (Directly verifies the auxiliary dual-cell viscous discretization and wall boundary condition on the actual NACA 0012 C-grid!)
    - **Turbulent $Re = 10^7$ NACA 0012 diagnostic:** Verify wall $y^+ \approx 1$, smooth $\mu_t/\mu_\infty \sim O(200\text{–}1000)$ inside boundary layer, zero spurious $\mu_t$ in inviscid freestream, and clean skin-friction profile.
 5. **Steady Convergence & Single-Grid vs. Multigrid Equivalence (`test_convergence.py`):**
-   - On a steady transonic baseline ($M_\infty = 0.725, \alpha = 3.5^\circ, Re = 10^7$), confirm $\ge 5$ orders of magnitude drop in $\log_{10}\\lvert \mathbf R_\rho\\rvert_2$ with 4-level multigrid (reaching engineering accuracy in ~30–60 cycles), and verify converged $C_L$ and $C_p(x)$ match a single-grid reference run to $< 10^{-4}$.
+   - On a steady transonic baseline ($M_\infty = 0.725, \alpha = 3.5^\circ, Re = 10^7$), confirm $\ge 5$ orders of magnitude drop in $\log_{10}\lVert \mathbf R_\rho\rVert_2$ with 4-level multigrid (reaching engineering accuracy in ~30–60 cycles), and verify converged $C_L$ and $C_p(x)$ match a single-grid reference run to $< 10^{-4}$.
 
 ### 6.3 Phase 2 — Steady Pre-Onset Calibration, Independent Cross-Checks & Sensitivity Matrix
 Lock down all **5 Singh (2001) steady pre-onset targets** from [`AGENTS.md`](../AGENTS.md) and [`docs/repro-targets.md`](repro-targets.md) **before** running any Phase 3 buffet onset sweeps:
