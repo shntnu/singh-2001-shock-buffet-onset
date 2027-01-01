@@ -1,0 +1,85 @@
+{
+  "provisional": true,
+  "mach": 0.725,
+  "reynolds": 10000000.0,
+  "upper_shock_cell_dx_321x65": 0.021064693880198132,
+  "upper_shock_cell_dx_641x129": 0.010536456998031518,
+  "dx_ratio_641_over_321": 0.5001951159582868,
+  "model_shifts_vs_w1_at_a450": {
+    "1.0": {
+      "CL_a450": 0.66042769228653,
+      "dCL_vs_w1_at_a450": 0.0,
+      "xs_a450": 0.4435,
+      "dxs_vs_w1_at_a450": 0.0
+    },
+    "2.0": {
+      "CL_a450": 0.66001318659855,
+      "dCL_vs_w1_at_a450": -0.00041450568797996024,
+      "xs_a450": 0.4433,
+      "dxs_vs_w1_at_a450": -0.00019999999999997797
+    },
+    "4.0": {
+      "CL_a450": 0.65783885251178,
+      "dCL_vs_w1_at_a450": -0.002588839774749996,
+      "xs_a450": 0.4426,
+      "dxs_vs_w1_at_a450": -0.0009000000000000119
+    },
+    "8.0": {
+      "CL_a450": 0.5064196250149,
+      "dCL_vs_w1_at_a450": -0.15400806727162997,
+      "xs_a450": 0.3596,
+      "dxs_vs_w1_at_a450": -0.08390000000000003
+    }
+  },
+  "coexistence_321x65_by_width": {
+    "1.0": {
+      "max_abc_seed_dCL": 0.019237492308319948,
+      "max_abc_seed_dxs": 0.010699999999999987,
+      "max_sweep_hyst_dCL": 0.027379776737240014,
+      "max_sweep_hyst_dxs": 0.01639999999999997
+    },
+    "2.0": {
+      "max_abc_seed_dCL": 0.016564101154279975,
+      "max_abc_seed_dxs": 0.009200000000000041,
+      "max_sweep_hyst_dCL": 0.026200733910320073,
+      "max_sweep_hyst_dxs": 0.01599999999999996
+    },
+    "4.0": {
+      "max_abc_seed_dCL": 0.012647061436410034,
+      "max_abc_seed_dxs": 0.007800000000000029,
+      "max_sweep_hyst_dCL": 0.023109026303339997,
+      "max_sweep_hyst_dxs": 0.01479999999999998
+    },
+    "8.0": {
+      "max_abc_seed_dCL": 0.0,
+      "max_abc_seed_dxs": 0.0,
+      "max_sweep_hyst_dCL": 0.0,
+      "max_sweep_hyst_dxs": 0.0
+    }
+  },
+  "coexistence_641x129_overlaps": [
+    {
+      "alpha_deg": 4.46,
+      "dCL": 0.007264318277889981,
+      "dxs": 0.0031999999999999806,
+      "dxs_in_fine_cells": 0.3037074037883724
+    }
+  ],
+  "frozen_real_eigenmode_diagnostic": {
+    "state": "Branch B, alpha = 4.68 deg, --lin_bl_mode frozen, 4L-W x 40",
+    "prop_sigma": 1.03431687652686,
+    "prop_omega": 0.0,
+    "prop_res": 1.14767282419407e-08,
+    "rq_sigma": 1.04737733597595,
+    "rq_omega": 0.0,
+    "rq_res_J": 0.09869488575015,
+    "peak_du_x": 0.40400061519573766,
+    "peak_du_y": 0.06163196670922412,
+    "peak_dp_x": 0.4246438254117804,
+    "peak_dp_y": 0.14845202125375784,
+    "energy_frac_upper_shock_030_060": 0.8381295423037117,
+    "energy_frac_upper_sep_shear_043_105": 0.391186621052954,
+    "energy_frac_wake_gt_105": 0.0012548564503160713,
+    "energy_frac_lower_side": 0.0011250808529540918
+  }
+}

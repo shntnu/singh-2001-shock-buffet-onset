@@ -149,11 +149,83 @@ def test_stage2_naca0012_m0725_hopf_crossing_and_frozen_bl() -> None:
 
 
 def test_stage2_fine_grid_641x129_and_multi_mach_anchors() -> None:
-    """Stage 2 Gates 2 & 3: 641x129 mesh check and multi-Mach anchors (Stage 2.4 held provisional per Issue #2 16:09Z)."""
+    """Stage 2 Gates 2 & 3: regenerated 641x129 5L-Wx30 bracket and held multi-Mach anchors (Stage 2.4 held per Issue #2 16:09Z)."""
+    import math
+
     fine = _read_csv(HOPF_DIR / "naca0012_641x129_hopf_bracket.csv")
-    assert len(fine) >= 4
+    assert len(fine) >= 7
+    assert {"F_A", "F_B", "F_C"} <= {r["branch"] for r in fine}
+    for r in fine:
+        assert float(r["base_res_l2_vol"]) <= 1.0e-5
+        assert r["fallback_used"] in ("0", "1")
+        if r["resolved"] == "1":
+            ps, po = float(r["osc_sigma"]), float(r["osc_omega"])
+            assert float(r["osc_prop_res"]) <= 5.0e-2
+            assert math.hypot(float(r["rq_sigma"]) - ps, float(r["rq_omega"]) - po) <= 0.10 * math.hypot(ps, po)
+        else:
+            assert r["osc_sigma"] == "" and r["osc_omega"] == ""
+
     anchors = _read_csv(HOPF_DIR / "naca0012_multi_mach_anchors.csv")
     assert len(anchors) >= 10
+
+
+def test_m0725_multiplicity_smoothing_fine641_and_frozen_mode(tmp_path: Path) -> None:
+    """Issue #2 16:09Z M=0.725 multiplicity study: smooth_c1_width {1,2,4,8}, 641x129 shock locking, 5L-Wx30/45, frozen real mode & Fig 10."""
+    import math
+    from plot_m0725_multiplicity import generate_multiplicity_figure
+
+    summary = json.loads((HOPF_DIR / "m0725_multiplicity_summary.json").read_text())
+    assert summary["provisional"] is True
+    assert summary["dx_ratio_641_over_321"] == pytest.approx(0.5002, abs=0.01)
+
+    # 1. Model-preserving window w in {1, 2, 4} vs w=8.0 sigmoid-leakage breakdown
+    mshifts = summary["model_shifts_vs_w1_at_a450"]
+    for w_ok in ("1.0", "2.0", "4.0"):
+        assert abs(mshifts[w_ok]["dCL_vs_w1_at_a450"]) < 0.0030
+        assert summary["coexistence_321x65_by_width"][w_ok]["max_abc_seed_dCL"] > 0.010
+        assert summary["coexistence_321x65_by_width"][w_ok]["max_sweep_hyst_dCL"] > 0.020
+    assert mshifts["8.0"]["dCL_vs_w1_at_a450"] < -0.10
+
+    # 2. 321x65 CONVERGED_INNER smoothing stability gate (19 rows, zero placeholders, fallback_used column)
+    sm_stab = _read_csv(HOPF_DIR / "m0725_smoothing_stability.csv")
+    assert len(sm_stab) == 19
+    for r in sm_stab:
+        assert float(r["base_res_l2_vol"]) <= 1.0e-5
+        assert r["fallback_used"] in ("0", "1")
+        if r["resolved"] == "1":
+            ps, po = float(r["osc_prop_sigma"]), float(r["osc_prop_omega"])
+            assert float(r["osc_prop_res"]) <= 5.0e-2
+            assert math.hypot(float(r["rq_sigma"]) - ps, float(r["rq_omega"]) - po) <= 0.10 * math.hypot(ps, po)
+            assert abs(ps + 0.25) > 1e-9
+        else:
+            assert r["osc_prop_sigma"] == "" and r["osc_prop_omega"] == ""
+
+    # 3. 641x129 shock-cell locking (dxs halves vs 321x65) & 5L-W x 30 vs 5L-W x 45 inner convergence
+    overlaps_641 = summary["coexistence_641x129_overlaps"]
+    assert any(abs(o["alpha_deg"] - 4.46) < 1e-3 and 0.0020 <= o["dxs"] <= 0.0045 for o in overlaps_641)
+
+    f_stab = _read_csv(HOPF_DIR / "m0725_641x129_stability.csv")
+    ic30 = [r for r in f_stab if r["tag"] == "inner_check_5LWx30"][0]
+    ic45 = [r for r in f_stab if r["tag"] == "inner_check_5LWx45"][0]
+    assert ic30["resolved"] == "1" and ic45["resolved"] == "1"
+    assert abs(float(ic30["osc_prop_sigma"]) - float(ic45["osc_prop_sigma"])) < 0.005
+    assert abs(float(ic30["osc_prop_omega"]) - float(ic45["osc_prop_omega"])) / float(ic30["osc_prop_omega"]) < 0.02
+
+    by_f = {(r["branch"], float(r["alpha_deg"])): r for r in f_stab if "5L-W x30" in r["inner_iteration"] and r["resolved"] == "1"}
+    assert float(by_f[("F_A", 4.40)]["osc_prop_sigma"]) < 0.0
+    assert float(by_f[("F_B", 4.415)]["osc_prop_sigma"]) > 0.05
+    assert float(by_f[("F_B", 4.46)]["osc_prop_sigma"]) > 0.0
+    assert float(by_f[("F_C", 4.46)]["osc_prop_sigma"]) > 0.15
+
+    # 4. Frozen-mu_t real eigenmode spatial concentration & offline Figure 10 regeneration
+    fdiag = summary["frozen_real_eigenmode_diagnostic"]
+    assert fdiag["prop_omega"] == 0.0 and fdiag["prop_sigma"] > 1.0
+    assert fdiag["energy_frac_upper_shock_030_060"] > 0.80
+    assert fdiag["energy_frac_wake_gt_105"] < 0.01
+    assert fdiag["energy_frac_lower_side"] < 0.01
+
+    fig10 = generate_multiplicity_figure(tmp_path)
+    assert fig10.exists() and fig10.stat().st_size > 50_000
 
 
 def test_stage2_two_regime_c7_and_stuart_landau_urans() -> None:

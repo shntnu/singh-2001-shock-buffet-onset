@@ -192,8 +192,20 @@ def plot_fig2_m0725_hopf_crossing(fig_dir: Path) -> Path:
         ax_b.plot([float(r["alpha_deg"]) for r in froz_osc], [float(r["osc_sigma"]) for r in froz_osc],
                   "--v", color="#17becf", lw=1.6, ms=5.0, label="Frozen-$\\mu_t$ resolved osc.")
     if fine_rows:
-        ax_b.plot([float(r["alpha_deg"]) for r in fine_rows], [float(r["osc_sigma"]) for r in fine_rows],
-                  "-.^", color="#2ca02c", lw=1.6, ms=5.0, label="$641\\times 129$ (provisional)")
+        f_styles = {"F_A": ("^", "#2ca02c"), "F_B": ("v", "#1b7837"), "F_C": ("P", "#00441b")}
+        for fbr_k, (fmk, fcol) in f_styles.items():
+            sub_f = sorted(
+                [r for r in fine_rows if r.get("branch", "F_B") == fbr_k],
+                key=lambda x: float(x["alpha_deg"]),
+            )
+            if sub_f:
+                fbr_tex = fbr_k.replace("F_", "F_")
+                ax_b.plot(
+                    [float(r["alpha_deg"]) for r in sub_f],
+                    [float(r["osc_sigma"]) for r in sub_f],
+                    f"-.{fmk}", color=fcol, lw=1.5, ms=5.0,
+                    label=f"$641\\times 129$ ${fbr_tex}$ ($5\\mathrm{{L}}\\text{{-W}}\\times 30$)",
+                )
     if hc.get("found"):
         ax_b.axvline(hc["alpha_c_deg"], color="#ff7f0e", ls=":", lw=1.4)
         ax_b.text(hc["alpha_c_deg"] + 0.01, -0.055,
