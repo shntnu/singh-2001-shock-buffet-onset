@@ -5,6 +5,7 @@ description = "From-scratch numerical reproduction of J. P. Singh (2001) on tran
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "marimo>=0.26.1",
     "matplotlib>=3.9",
     "numpy>=2.0",
     "scipy>=1.14",

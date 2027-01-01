@@ -17,11 +17,16 @@ runs/
 *.vtk
 *.vtu
 
-# Python / uv
+# Python / uv / Cloud Run vendoring & local deploy metadata
 .venv/
+vendor/
+.env*
+.firebaserc
+.gcloudignore
 __pycache__/
 *.py[cod]
 .pytest_cache/
+__marimo__/
 
 # OS / editor
 .DS_Store

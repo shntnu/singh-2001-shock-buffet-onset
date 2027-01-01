@@ -60,7 +60,11 @@ make nal-reference        # All 13 verbatim NAL Fortran 77 Figs. 1-7 reference c
 make steady-baselines     # Phase 2 Martinelli-Jameson + McDevitt + Singh S1-S5 steady anchors (~6.5m)
 make buffet-sweeps        # Primary C++20 multi-Mach buffet-onset sweeps M=0.70..0.80 (~25m)
 
-# 5. List open GitHub issues/work and dump thread <N> (OP header/body + all comments) without top-truncation
+# 5. Launch or check the interactive Marimo scientific explainer & live CFD workbench
+make explainer            # Open notebooks/scientific_explainer.py in Marimo edit/inspect mode (or make explainer-app)
+make explainer-check      # Run marimo check --strict + programmatic execution across all cells (~12s)
+
+# 6. List open GitHub issues/work and dump thread <N> (OP header/body + all comments) without top-truncation
 gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open
 mkdir -p build && { gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset; echo ""; gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset --comments; } > build/issue_<N>.md
 ```
@@ -161,6 +165,7 @@ make hopf-formal          # Check the zero-sorry Lean 4 proofs in formal/ (needs
 ├── figures/                    # Plotting scripts & 18 verified PNG figures (Figs. 1-8 + synthesis & archival plots)
 │   └── extension-hopf/         # [EXTENSION] Hopf plotting scripts & 7 active PNG figures (hopf_fig1..5, 9, 10)
 ├── formal/                     # [EXTENSION] Zero-sorry Lean 4 formal companion (Theorems A/B/C & certificates)
+├── notebooks/                  # Single-file programmatic Marimo scientific explainer & live CFD workbench
 └── tests/                      # 43 reproduction tests (Phases 1-4, archival supplement & extension-isolation guard)
     └── extension_hopf/         # [EXTENSION] 15 Hopf tests
 ```

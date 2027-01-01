@@ -8,6 +8,7 @@ FIG_DIR ?= figures
 HOPF_FIG_DIR ?= figures/extension-hopf
 CFG ?= experiments/phase2_steady/configs/s1_m0725_a35.cfg
 ARGS ?=
+MARIMO_PORT ?= 2718
 
 DEFAULT_GRID_NAME := cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x
 P2_GRID := build/phase2_grids/$(DEFAULT_GRID_NAME)
@@ -16,7 +17,8 @@ P3_GRID := build/phase3_grids/$(DEFAULT_GRID_NAME)
 .PHONY: help build build-cpp build-nal grids verify test figures \
         run-cfg quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
         campaign-phase2 campaign-phase3 campaign-phase4 reproduce-all \
-        hopf-verify hopf-figures hopf-formal campaign-hopf-stage2 campaign-hopf-audit clean
+        hopf-verify hopf-figures hopf-formal campaign-hopf-stage2 campaign-hopf-audit \
+        explainer explainer-app explainer-check clean
 
 help:
 	@echo "Singh (2001) Shock-Buffet Reproduction — Single-Command Targets (4-vCPU VM timings):"
@@ -27,6 +29,11 @@ help:
 	@echo "    make grids               Generate default 321x65 NACA 0012 C-grids for all .cfg files (~1s)"
 	@echo "    make verify              Build solver & run the reproduction pytest gates (~80s) [alias: make test]"
 	@echo "    make figures             Regenerate all 18 reproduction PNGs from tracked data caches (~20s; override FIG_DIR=...)"
+	@echo ""
+	@echo "  Interactive Marimo Scientific Explainer & Live CFD Workbench (notebooks/scientific_explainer.py):"
+	@echo "    make explainer           Open interactive Marimo notebook in edit/inspect mode (MARIMO_PORT=2718)"
+	@echo "    make explainer-app       Serve Marimo explainer in app mode with inspectable code (--include-code)"
+	@echo "    make explainer-check     Run marimo check --strict + top-to-bottom Python execution (~12s)"
 	@echo ""
 	@echo "  Quick CFD Runs:"
 	@echo "    make run-cfg CFG=<path> [ARGS='...']  Build + stage grids + run any .cfg (default: S1 M=0.725, a=3.5)"
@@ -156,6 +163,19 @@ campaign-hopf-stage2: build-cpp
 
 campaign-hopf-audit: build-cpp
 	uv run python experiments/hopf_extension/run_audit_m0725_branches.py --stage all
+
+# ---------------------------------------------------------------------------
+# Interactive Marimo Scientific Explainer & Research Workbench
+# ---------------------------------------------------------------------------
+explainer: build
+	uv run marimo edit notebooks/scientific_explainer.py --port $(MARIMO_PORT)
+
+explainer-app: build
+	uv run marimo run notebooks/scientific_explainer.py --port $(MARIMO_PORT) --include-code
+
+explainer-check:
+	uv run marimo check --strict notebooks/scientific_explainer.py
+	uv run python notebooks/scientific_explainer.py
 
 clean:
 	rm -rf build
