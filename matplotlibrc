@@ -1,0 +1,4 @@
+# Project plot settings. matplotlib reads this file first when run from the repository root, so a
+# machine's own matplotlib configuration cannot change the tracked figures (see
+# tests/test_phase3_buffet.py::test_clean_checkout_lossless_plot_regeneration).
+font.family: DejaVu Sans
