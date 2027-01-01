@@ -165,7 +165,7 @@ Table 4.2b lists all `9` `641 × 129` `5L-W` stability solves ([`m0725_641x129_s
 
 ---
 
-## 5. Frozen-$\mu_t$ (`--lin_bl_mode frozen`) Perturbation Test
+## 5. Frozen $\mu_t$ (`--lin_bl_mode frozen`) Perturbation Test
 
 Table 5.1 lists the `5` states tested on `321 × 65` with turbulent eddy viscosity held frozen at the converged base flow (`δμ_t = 0`, [`naca0012_m0725_hopf_curve.csv`](../../experiments/hopf_extension/naca0012_m0725_hopf_curve.csv)):
 
