@@ -17,9 +17,9 @@ import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 HOPF_DIR = REPO_ROOT / "experiments" / "hopf_extension"
-DEFAULT_FIG_DIR = REPO_ROOT / "figures"
+DEFAULT_FIG_DIR = REPO_ROOT / "figures" / "extension-hopf"
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:

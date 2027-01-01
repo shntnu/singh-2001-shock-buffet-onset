@@ -1,12 +1,18 @@
 # AGENTS.md — Singh (2001) Reproduction Guidelines
 
 ## Mission
-The sole goal of `main` in this repository is to **faithfully reproduce J. P. Singh (2001)**, *"Estimation of shock-induced buffet onset"* (*Acta Mechanica* 151, 245–253), from scratch in 2D—including Figures 1–8 (`NACA 0012`, $Re_c = 10^7$, $M_\infty \in [0.70, 0.80]$). Do not add unrelated demos, 1D toy models, or web explainers; execute follow-on scientific extensions (such as Issue #2) on dedicated `research/*` branches so `main` remains strictly focused on the Singh (2001) reproduction.
+The core goal of this repository is to **faithfully reproduce J. P. Singh (2001)**, *"Estimation of shock-induced buffet onset"* (*Acta Mechanica* 151, 245–253), from scratch in 2D—including Figures 1–8 (`NACA 0012`, $Re_c = 10^7$, $M_\infty \in [0.70, 0.80]$). Do not add unrelated demos, 1D toy models, or web explainers.
+
+**Extensions are kept separate from the reproduction.** Develop follow-on research (such as Issue #2) on a `research/*` branch. Once it is audited and its issue is closed, it may be merged into `main` under these rules:
+- Its docs, data, figures and tests live in their own folders (for Issue #2: `docs/extension-hopf/`, `experiments/hopf_extension/`, `figures/extension-hopf/`, `tests/extension_hopf/`, `formal/`) and its commands have their own `make` prefix (`hopf-*`, `campaign-hopf-*`).
+- Any option it adds to shared code (`src/`, `grids/`) is off by default and leaves default output unchanged; `tests/test_extension_isolation.py` guards this.
+- `make verify`, `make figures` and `make reproduce-all` cover the reproduction only.
+- Never present an extension result as a Singh (2001) result.
 
 ## Fast Start & Multi-Session GitHub Workflow
 1. **Single-command build, verify & run (`Makefile` + `.agents/environment.json`):**
    - Cloud sessions auto-bootstrap `uv sync`, `gfortran`, `build/singh_ns`, `build/nal/nsmg`, and default `321×65` C-grids via `.agents/environment.json`. Run `make help` to see all single-command entrypoints:
-   - Build & run all 41 verification tests (~80s): `make verify` (runs `cmake -S src -B build && cmake --build build -j4` + `OMP_NUM_THREADS=4 uv run pytest -v`)
+   - Build & run all 43 reproduction tests (~80s): `make verify` (runs `cmake -S src -B build && cmake --build build -j4` + `OMP_NUM_THREADS=4 uv run pytest -v --ignore=tests/extension_hopf`) · Extension tests: `make hopf-verify`
    - Regenerate all 18 figures (~20s): `make figures` · Quick `M=0.725` buffet ramp (~38s): `make quick-buffet-m0725` · Run any `.cfg`: `make run-cfg CFG=<path> [ARGS="..."]` · 13 NAL Fortran 77 cases (~3.3m): `make nal-reference` · Core steady baselines (~6.5m): `make steady-baselines`
 2. **Discover & read GitHub issues/PRs without stdout top-truncation:**
    - List active work dynamically: `gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open` (and `gh pr list -R shntnu/singh-2001-shock-buffet-onset --state open`).

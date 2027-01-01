@@ -21,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 HOPF_DIR = REPO_ROOT / "experiments" / "hopf_extension"
 
 BRANCH_COLOR = {"A": "#1f77b4", "B": "#ff7f0e", "C": "#d62728"}
@@ -142,7 +142,7 @@ def generate_audit_figure(fig_dir: Path) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--fig-dir", default=str(REPO_ROOT / "figures"))
+    ap.add_argument("--fig-dir", default=str(REPO_ROOT / "figures" / "extension-hopf"))
     args = ap.parse_args()
     print(generate_audit_figure(Path(args.fig_dir)))
 

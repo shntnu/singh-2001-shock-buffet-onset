@@ -108,7 +108,8 @@ struct Config {
     // Optional alpha continuation list (degrees): if non-empty, runs sequentially restarting from previous
     std::vector<double> alpha_sweep;
 
-    // Research extension (Issue #2): C^1 operator smoothing, SFD/JFNK unstable base-flow & Krylov stability
+    // ---- Hopf extension (Issue #2), not part of the Singh (2001) reproduction. Everything below is off by
+    // default and must stay so (tests/test_extension_isolation.py). C^1 operator smoothing, SFD/JFNK unstable base-flow & Krylov stability
     std::string mode = "steady";             // "steady", "stability", "dm_multipliers", "eps_audit", "canonical_test"
     bool smooth_c1 = false;                  // C^1/C^inf smoothing of piecewise-C^0 JST/BL/BC switches (default false)
     double smooth_bl_temp = 0.004;           // relative Boltzmann temperature for smooth BL peak localization

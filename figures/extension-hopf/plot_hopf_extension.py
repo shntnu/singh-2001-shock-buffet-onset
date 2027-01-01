@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the 5 Stage 2 M_inf = 0.725 Hopf-extension figures from tracked CSV/JSON/NPZ data.
 
-Outputs (written to `figures/` by default, or `--fig-dir`):
+Outputs (written to `figures/extension-hopf/` by default, or `--fig-dir`):
   1. hopf_fig1_eps_and_sfd.png           : Gate G1 FD epsilon-invariance & C^0 vs C^1 coexisting steady branches
   2. hopf_fig2_m0725_hopf_crossing.png   : M=0.725 complex spectrum, per-branch sigma(alpha), 641x129, and omega(alpha)
   3. hopf_fig3_critical_eigenmode_2d.png : 2D global eigenmode Re(dp), Im(dp), Re(du) & surface |dp|/phase
@@ -25,13 +25,13 @@ import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 import numpy as np
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 HOPF_DIR = REPO_ROOT / "experiments" / "hopf_extension"
-DEFAULT_FIG_DIR = REPO_ROOT / "figures"
+DEFAULT_FIG_DIR = REPO_ROOT / "figures" / "extension-hopf"
 
 # Primary-PDF-checked McDevitt & Okuno (1985, NASA TP-2485) Re_c = 10^7 experimental reference arrays
 # (Fig. 25f onset alpha_B ranges at M = [0.725, 0.750, 0.775, 0.800] and Table 4 in-buffet f_bar = 2 pi f c / U_inf
-# at M = [0.72, 0.75, 0.77, 0.80], alpha = [6, 4, 4, 4] deg; verified in docs/stage2-3-independent-audit.md Sec. 5).
+# at M = [0.72, 0.75, 0.77, 0.80], alpha = [6, 4, 4, 4] deg; verified in docs/extension-hopf/stage2-3-independent-audit.md Sec. 5).
 m_exp = np.array([0.725, 0.750, 0.775, 0.800])
 a_exp_lo = np.array([4.0, 3.3, 2.2, 0.6])
 a_exp_hi = np.array([4.1, 3.6, 2.4, 1.2])

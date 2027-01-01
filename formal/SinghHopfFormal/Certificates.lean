@@ -54,7 +54,7 @@ not checked by Lean:
   strongly non-normal buffet operator is unknown and may exceed `10⁵`. `P` is the map the solver
   actually iterates (finite-differenced dual-time BDF2 steps with 40 four-level W inner cycles per
   step), which approximates the exact BDF2 propagator of `J` to the inner-iteration convergence level
-  documented in `docs/stage2-3-independent-audit.md` §2.
+  documented in `docs/extension-hopf/stage2-3-independent-audit.md` §2.
 * Earlier pre-audit certificates on `[4.76°, 4.80°]` (which joined two distinct steady branches and
   used under-converged inner iterations) and a false-premise continuous-`J` certificate at `4.76°`
   (finding `C10`) have been removed.

@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef SINGH_HAVE_LAPACK
 extern "C" {
 void dgeev_(const char* jobvl, const char* jobvr, const int* n,
             double* a, const int* lda,
@@ -30,6 +31,13 @@ void dgeev_(const char* jobvl, const char* jobvr, const int* n,
             double* vr, const int* ldvr,
             double* work, const int* lwork, int* info);
 }
+#else
+// Built without LAPACK: the reproduction is unaffected; only the extension's eigenvalue modes need it.
+static void dgeev_(const char*, const char*, const int*, double*, const int*, double*, double*,
+                   double*, const int*, double*, const int*, double*, const int*, int*) {
+    throw std::runtime_error("this build has no LAPACK; install it and rebuild to use the Hopf-extension eigenvalue modes");
+}
+#endif
 
 namespace fs = std::filesystem;
 

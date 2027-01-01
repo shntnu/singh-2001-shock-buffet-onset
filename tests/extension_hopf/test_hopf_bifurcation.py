@@ -25,13 +25,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 BUILD_SOLVER = REPO_ROOT / "build" / "singh_ns"
 HOPF_DIR = REPO_ROOT / "experiments" / "hopf_extension"
 FORMAL_DIR = REPO_ROOT / "formal"
 
 sys.path.insert(0, str(REPO_ROOT / "grids"))
-sys.path.insert(0, str(REPO_ROOT / "figures"))
+sys.path.insert(0, str(REPO_ROOT / "figures" / "extension-hopf"))
 
 from generate_cgrid import generate_cgrid, write_binary_grid
 from plot_hopf_extension import generate_all_hopf_figures

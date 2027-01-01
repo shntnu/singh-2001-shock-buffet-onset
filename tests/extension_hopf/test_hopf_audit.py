@@ -21,9 +21,9 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 HOPF_DIR = REPO_ROOT / "experiments" / "hopf_extension"
-sys.path.insert(0, str(REPO_ROOT / "figures"))
+sys.path.insert(0, str(REPO_ROOT / "figures" / "extension-hopf"))
 sys.path.insert(0, str(HOPF_DIR))
 
 
@@ -130,7 +130,7 @@ def test_campaign_drivers_and_figure_overlays() -> None:
     pts[0]["osc_resolved"] = 1
     assert s2.interpolate_hopf_crossing(pts)["found"] == 1.0
 
-    fig_src = (REPO_ROOT / "figures" / "plot_hopf_extension.py").read_text()
+    fig_src = (REPO_ROOT / "figures" / "extension-hopf" / "plot_hopf_extension.py").read_text()
     # TP-2485 Fig. 25(f) onset values and Table 4 frequencies (checked against the primary PDF)
     assert "a_exp_lo = np.array([4.0, 3.3, 2.2, 0.6])" in fig_src
     assert "a_exp_hi = np.array([4.1, 3.6, 2.4, 1.2])" in fig_src
@@ -162,3 +162,19 @@ def test_lean_false_premise_certificate_removed_and_makefile_uses_cache() -> Non
     assert f"nX * nXinv ≤ {aj['kappa_bound']})" in cert
     mk = (REPO_ROOT / "Makefile").read_text()
     assert "lake\" exe cache get" in mk
+
+
+def test_report_links_and_cited_lean_names_exist() -> None:
+    """Every relative link in the extension docs resolves, and report Sec. 7 cites only real Lean names."""
+    docs = REPO_ROOT / "docs" / "extension-hopf"
+    for md in docs.glob("*.md"):
+        for link in re.findall(r"\]\(([^)\s]+)\)", md.read_text()):
+            if not link.startswith(("http", "#")):
+                assert (md.parent / link.split("#")[0]).exists(), f"{md.name}: broken link {link}"
+
+    lean = "".join(p.read_text() for p in (REPO_ROOT / "formal" / "SinghHopfFormal").glob("*.lean"))
+    defined = set(re.findall(r"^(?:noncomputable )?(?:theorem|lemma|def|abbrev)\s+(\S+)", lean, flags=re.M))
+    sec7 = (docs / "stage2-3-hopf-bifurcation-report.md").read_text().split("\n## 7.")[1].split("\n## 8.")[0]
+    cited = set(re.findall(r"`([A-Za-z]\w*_\w+)`", sec7))
+    assert len(cited) >= 15
+    assert cited <= defined, f"report cites undefined Lean names: {sorted(cited - defined)}"

@@ -34,7 +34,7 @@ make hopf-figures && make verify
 
 `apply_bdf2_propagator` (`src/stability.cpp`) forms `P v` by central differencing two *nonlinear* dual-time BDF2 trajectories, each physical step relaxed by a **fixed** number of multigrid cycles (`--prec_cycles`) with no convergence test. The Stage 1 plan specified an FGMRES-solved resolvent `(I − δt J)^{-K}`; that is not what was built. With too few inner cycles the map is a blend of physical time stepping and pseudo-time relaxation, and its eigenvalues are not `exp(τ λ(J))`.
 
-`M_∞ = 0.725`, `α = 4.80°`, `321×65`, base flow `C_L = 0.64264`, `‖F(W*)‖ = 9.2e-8` ([`audit_m0725_inner_convergence.csv`](../experiments/hopf_extension/audit_m0725_inner_convergence.csv)):
+`M_∞ = 0.725`, `α = 4.80°`, `321×65`, base flow `C_L = 0.64264`, `‖F(W*)‖ = 9.2e-8` ([`audit_m0725_inner_convergence.csv`](../../experiments/hopf_extension/audit_m0725_inner_convergence.csv)):
 
 | Inner iteration per step | `δt*` × K | Krylov m | Propagator `λ` | Arnoldi residual | Exact-`J` Rayleigh quotient | `‖Jv − λv‖` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -64,7 +64,7 @@ An exact-`J` real shift-invert mode (`--prop_mode resolvent`) was added to test 
 
 ## 3. `C3`/`C4` — coexisting steady states; onset is a band on this grid
 
-Continuation was run three ways from independently converged states: the Stage 2 protocol (pseudo-time to 4.70°, physical-time SFD + Newton above), physical-time SFD stepping *down* from 4.73°, and pseudo-time stepping *up* from 4.70°. All converged states have `‖F‖ ≤ 4e-6`, most `≤ 1e-8`. The leading low-frequency mode was then computed on each with the converged inner setting and accepted only if (i) its Arnoldi residual is `≤ 5e-2` and (ii) the exact-`J` Rayleigh quotient on the same vector agrees with the propagator eigenvalue to 10%. States failing the gate are reported as unresolved, never filled with a number ([`audit_m0725_branch_tracking.csv`](../experiments/hopf_extension/audit_m0725_branch_tracking.csv)).
+Continuation was run three ways from independently converged states: the Stage 2 protocol (pseudo-time to 4.70°, physical-time SFD + Newton above), physical-time SFD stepping *down* from 4.73°, and pseudo-time stepping *up* from 4.70°. All converged states have `‖F‖ ≤ 4e-6`, most `≤ 1e-8`. The leading low-frequency mode was then computed on each with the converged inner setting and accepted only if (i) its Arnoldi residual is `≤ 5e-2` and (ii) the exact-`J` Rayleigh quotient on the same vector agrees with the propagator eigenvalue to 10%. States failing the gate are reported as unresolved, never filled with a number ([`audit_m0725_branch_tracking.csv`](../../experiments/hopf_extension/audit_m0725_branch_tracking.csv)).
 
 | Branch | `α` (deg) | Chain | `C_L` | `‖F‖` | `x_s/c` | Propagator `σ` | `ω` | `η_P` | Rayleigh quotient | `‖Jv − λv‖` |
 | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -95,11 +95,11 @@ What this establishes on `321×65` with the `--smooth_c1` operator:
 
 These results are consistent with the `main`-branch physical URANS bracket `(4.70°, 4.80°)`: an α-step up from the A state lands beyond the end of A (between 4.72° and 4.74°) on states that are unstable.
 
-![Audit: inner-iteration convergence, coexisting branches, per-branch growth rates and time-domain check](../figures/hopf_fig9_audit_convergence_and_branches.png)
+![Audit: inner-iteration convergence, coexisting branches, per-branch growth rates and time-domain check](../../figures/extension-hopf/hopf_fig9_audit_convergence_and_branches.png)
 
 ## 4. `C6` — time-domain check from the equilibrium
 
-A BDF2 run (`δt* = 0.10`, 40 four-level W-cycles per step, median inner residual drop 10^−1.1 per step) was started **from the converged `α = 4.80°` equilibrium with no α step** ([`audit_m0725_urans_fit.json`](../experiments/hopf_extension/audit_m0725_urans_fit.json), [`audit_m0725_urans_timeseries.csv`](../experiments/hopf_extension/audit_m0725_urans_timeseries.csv)):
+A BDF2 run (`δt* = 0.10`, 40 four-level W-cycles per step, median inner residual drop 10^−1.1 per step) was started **from the converged `α = 4.80°` equilibrium with no α step** ([`audit_m0725_urans_fit.json`](../../experiments/hopf_extension/audit_m0725_urans_fit.json), [`audit_m0725_urans_timeseries.csv`](../../experiments/hopf_extension/audit_m0725_urans_timeseries.csv)):
 
 - **Linear phase.** Over `t* ∈ [14.4, 56.9]`, while `|C_L − C_L(0)|` grows from 3e-6 to 1.5e-3, a least-squares fit of `e^{σt}(a cos ωt + b sin ωt) + c` gives **`σ = +0.154`, `ω = 0.674`** (relative RMS misfit 3.8%), against the eigenvalue `+0.152…0.161 ± 0.667…0.669i`. The eigen-solver with converged inner iterations and the time integrator agree to about 1% in `ω` and within the `δt*` spread in `σ`.
 - **Nonlinear phase.** After `t* ≈ 80` the response departs strongly from the equilibrium: lift excursions of `0.15, 0.29, 0.13, 0.44` in successive 10-unit windows, minimum `C_L = 0.22`, with a slow time scale of 20–25 chord passages (`ω ≈ 0.28`). It has not become periodic by `t* = 130`, so no limit-cycle amplitude or frequency is claimed.
@@ -135,7 +135,7 @@ Reduced-frequency convention used throughout the repo and this document: `ω = 2
 - **`C11`.** The `ℂ⁸¹⁹²⁰` theorems are conditional on an assumed diagonalisation with `κ(X) ≤ 590` or `1490` and an assumed residual bound; they do not certify the CFD operator. `m0725_hopf_crossing_ivt` assumes a continuous branch through the 4.76° and 4.80° values, which §3 shows are on different branches. A "Scope" section now says so in the file; the report's wording ("machine-certifying the crossing") is corrected.
 - **`C12`.** Seven theorem names cited in the Stage 2–3 report did not exist (`preconditioned_zero_residual_iff`, `pRK5_imag_axis_normSq`, `over_cfl_counterexample`, `sfd_equilibrium_iff`, `sfd_cannot_stabilize_real_unstable`, `backward_error_exact_eigenpair`, `resolvent_norm_lower_bound`). Replaced by the actual names.
 - **`C13`.** Theorem A's `pRK5` is the plain five-stage polynomial with the solver's stage weights `[1/4, 1/6, 3/8, 1/2, 1]`. The C++ smoother additionally blends dissipation between stages (`rk_beta`, `rk_gamma`), applies implicit residual smoothing and runs inside multigrid. The theorem is correct for the scheme it states and is an idealisation of the solver's iteration; this is now stated.
-- **New.** `audit_m0725_a480_ritz_value_outside_unit_disk`, `audit_m0725_a480_certified_propagator_unstable_81920` (admissible `κ(X) ≤ 10⁵`, from the inner-converged run with Arnoldi residual 6.8e-7) and `audit_m0725_a480_sfd_stabilizes`, instantiated on [`audit_m0725_certificates.json`](../experiments/hopf_extension/audit_m0725_certificates.json); a test checks the rationals agree.
+- **New.** `audit_m0725_a480_ritz_value_outside_unit_disk`, `audit_m0725_a480_certified_propagator_unstable_81920` (admissible `κ(X) ≤ 10⁵`, from the inner-converged run with Arnoldi residual 6.8e-7) and `audit_m0725_a480_sfd_stabilizes`, instantiated on [`audit_m0725_certificates.json`](../../experiments/hopf_extension/audit_m0725_certificates.json); a test checks the rationals agree.
 
 ## 7. Changes made on the branch
 
@@ -145,9 +145,9 @@ Reduced-frequency convention used throughout the repo and this document: `ω = 2
 | `experiments/hopf_extension/run_stage2_hopf_naca0012.py` | `CONVERGED_INNER` (4-level W × 40) at all `321×65` stability call sites; `osc_resolved` and `osc_placeholder` flags; a loud warning instead of a silent `σ = −0.25` substitution; `interpolate_hopf_crossing` refuses a bracket with an unresolved end. |
 | `experiments/hopf_extension/run_stage3_envelope_and_airfoils.py` | Docstring notice that its eigenvalue outputs are provisional (settings unchanged; not re-run). |
 | `experiments/hopf_extension/run_audit_m0725_branches.py` + `audit_m0725_*.csv/json` | The audit campaign and its compact results. |
-| `figures/plot_hopf_extension.py`, `figures/plot_hopf_audit.py` | `TP-2485` overlays corrected, Crouch marker corrected, unverified anchors relabelled; new `hopf_fig9`. |
+| `figures/extension-hopf/plot_hopf_extension.py`, `figures/extension-hopf/plot_hopf_audit.py` | `TP-2485` overlays corrected, Crouch marker corrected, unverified anchors relabelled; new `hopf_fig9`. |
 | `formal/SinghHopfFormal/Certificates.lean` | §6. |
-| `Makefile`, `tests/` | `lake exe cache get`; `campaign-hopf-audit`; audit figure in `figures`/`hopf-figures`; `tests/test_hopf_audit.py` (5 tests). |
+| `Makefile`, `tests/` | `lake exe cache get`; `campaign-hopf-audit`; audit figure in `figures`/`hopf-figures`; `tests/extension_hopf/test_hopf_audit.py` (5 tests). |
 | `docs/` | This document; status banner and corrected theorem names in the Stage 2–3 report; `TP-2485` row and status note in the Stage 1 plan. |
 
 **Not changed:** the tracked Stage 2–3 CSV/JSON/NPZ caches and the figures drawn from them remain as produced by `AGY-6afe9f10`, because regenerating them with converged settings and branch-resolved continuation is a multi-day campaign on this hardware. `-0.250000` placeholder rows are still present in `biconvex_hopf_and_hysteresis.csv`, `rae2822_steady_and_hopf.csv` and `thickness_series_scans.csv`. `main` is untouched.
