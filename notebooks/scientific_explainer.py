@@ -633,23 +633,36 @@ def _(SINGH_2001_STEADY_TARGETS, mo, np, repo):
         gap=0.75,
     )
 
-    _arch_diagram = mo.mermaid(
+    _arch_diagram = mo.Html(
         """
-        flowchart LR
-            P["J. P. Singh (2001)<br/>Acta Mechanica 151, 245-253<br/>Steady-Solver Buffet Criterion"] --> L1
-            P --> L2
-            subgraph L1["Pillar I: Clean-Room C++20 Reproduction (src/, grids/)"]
-                G1["Phase 1-2: Fundamental Gates,<br/>TP-2485 40-Tap Cp, R_far & 99-Run OFAT"] --> G2["Phase 3-4: C_wk=0.25 vs 1.00 Mechanism,<br/>Figs. 1-8, 641x129 & BDF2 URANS"]
-            end
-            subgraph L2["Pillar II: Verbatim Archival Forensics (paper/supplement/)"]
-                A1["Original NAL cod1.f + c7.inp<br/>(Reproduces Figs. 1-7 to 0.00-0.37%)"] --> A2["WP5 Causal Ablation Bridge<br/>Resolves [S1] Waveform & [S2] Lift Offset"]
-            end
-            G2 <--> A2
-            G2 -. "Strictly fenced (default-off,<br/>test_extension_isolation.py)" .-> L3
-            subgraph L3["Pillar III: Follow-On Research Extension (Issue #2, NOT in Singh 2001)"]
-                H1["C1-Smooth BDF2-SFD + JFNK<br/>& Inner-Converged Arnoldi"] --> H2["Branch Multiplicity (A/B/C),<br/>Frozen-mu_t Real Mode & c7.inp DM"]
-                H2 --> H3["Zero-sorry Lean 4 Proofs<br/>(RK5 Non-D-Stability, SFD & Certificates)"]
-            end
+        <div style="font-family:system-ui,-apple-system,sans-serif;margin:10px 0 6px 0;">
+          <div style="background:#f0f4f9;border:1.5px solid #1f4e79;border-radius:8px;padding:10px 14px;text-align:center;margin-bottom:10px;">
+            <div style="font-weight:700;color:#102a43;font-size:14px;">J. P. Singh (2001) · <em>Acta Mechanica</em> 151, 245–253 (NAL Bangalore)</div>
+            <div style="font-size:12.5px;color:#334e68;margin-top:2px;">Steady-Solver Pseudo-Time Oscillation Criterion for Transonic Shock-Buffet Onset (NACA 0012, Re = 10⁷, M∞ ∈ [0.70, 0.80])</div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:10px;">
+            <div style="background:#f8fbff;border:1.5px solid #2b6cb0;border-radius:8px;padding:11px 13px;">
+              <div style="font-weight:700;color:#1e4e8c;font-size:13px;margin-bottom:5px;">Pillar I · Clean-Room C++20 Reproduction (<code>src/</code>, <code>grids/</code>)</div>
+              <div style="font-size:12.2px;color:#243b53;line-height:1.45;">
+                <strong>Phases 1–2:</strong> 18 fundamental gates, <code>NASA TP-2485</code> 40-tap <em>C<sub>p</sub></em>, <em>O</em>(1/<em>R</em><sub>far</sub>) bound &amp; 99-run OFAT.<br/>
+                <strong>Phases 3–4:</strong> <em>C<sub>wk</sub></em> = 0.25 vs. 1.00 mechanism, Figs. 1–8, 641×129 &amp; BDF2 URANS.
+              </div>
+            </div>
+            <div style="background:#fffaf2;border:1.5px solid #c05621;border-radius:8px;padding:11px 13px;">
+              <div style="font-weight:700;color:#9c4221;font-size:13px;margin-bottom:5px;">Pillar II · Verbatim Archival Forensics (<code>paper/supplement/</code>)</div>
+              <div style="font-size:12.2px;color:#243b53;line-height:1.45;">
+                <strong>Original NAL <code>cod1.f</code> + <code>c7.inp</code>:</strong> Reproduces Figs. 1–7 to 0.00–0.37% on <em>C<sub>L</sub></em>.<br/>
+                <strong><code>WP5</code> Causal Bridge:</strong> Resolves <code>[S1]</code> waveform split &amp; <code>[S2]</code> lift offset without tuning.
+              </div>
+            </div>
+            <div style="background:#fff8f6;border:1.5px dashed #b83280;border-radius:8px;padding:11px 13px;">
+              <div style="font-weight:700;color:#97266d;font-size:13px;margin-bottom:5px;">Pillar III · Fenced Research Extension (Issue #2 · NOT in Singh 2001)</div>
+              <div style="font-size:12.2px;color:#243b53;line-height:1.45;">
+                <strong>Default-off (<code>test_extension_isolation.py</code>):</strong> <em>C</em>¹ BDF2-SFD + JFNK &amp; inner-converged Arnoldi, steady branch multiplicity (<code>A/B/C</code>), frozen-<em>μ<sub>t</sub></em> mode &amp; zero-<code>sorry</code> Lean 4 proofs.
+              </div>
+            </div>
+          </div>
+        </div>
         """
     )
 
@@ -703,7 +716,20 @@ def _(SINGH_2001_STEADY_TARGETS, mo, np, repo):
                         - **Scorecard sources:** `experiments/phase2_steady/reference_data.py`, `experiments/nal_reference/summary.csv` & `surface/*.csv`, `experiments/phase3_buffet/multi_mach_buffet_sweeps.csv`, `buffet_onset_boundary.csv`, and `fine_grid_641x129_m0725.csv`
                         - **Formal companion (`formal/SinghHopfFormal/*.lean`):** `{_lean['n_theorems']}` machine-checked theorems + `{_lean['n_defs']}` definitions (`{_lean['total_loc']}` LOC), forbidden-token scan (`sorry`/`admit`/`axiom`): `{len(_lean['forbidden_hits'])}` hits
                         """
-                    )
+                    ),
+                    "Run & Edit This Marimo Notebook Locally (GitHub Clone & Single-Command Launch)": mo.md(
+                        """
+                        ```bash
+                        git clone https://github.com/shntnu/singh-2001-shock-buffet-onset.git
+                        cd singh-2001-shock-buffet-onset
+                        uv sync
+
+                        make explainer        # Build C++20 (+ NAL F77 if gfortran installed) & open in Marimo edit mode
+                        make explainer-app    # Serve locally in clean app mode with inspectable cell code
+                        make explainer-check  # Run marimo check --strict + top-to-bottom Python verification
+                        ```
+                        """
+                    ),
                 }
             ),
         ]
