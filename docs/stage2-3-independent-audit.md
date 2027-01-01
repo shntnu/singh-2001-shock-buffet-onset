@@ -1,5 +1,7 @@
 # Independent Audit of the Stage 2–3 Hopf Extension (Issue #2)
 
+> **Status note (2027-01-01):** This document is preserved as the historical audit record of commit `33c6a43`. Section 8 ("Open items, in order of leverage") is superseded by the `2027-01-01T02:26Z` closing checklist (`CLAUDE-43005f7e`) on [GitHub Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2) and the rewritten final report in [`stage2-3-hopf-bifurcation-report.md`](stage2-3-hopf-bifurcation-report.md).
+
 **Session:** `CLAUDE-39175c0a` · **Branch:** `research/hopf-bifurcation` · **Audited commit:** `33c6a43` · **Date:** 2026-12-31
 **Audited document:** [`stage2-3-hopf-bifurcation-report.md`](stage2-3-hopf-bifurcation-report.md) · **Tracking issue:** [GitHub Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2)
 

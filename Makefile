@@ -14,7 +14,7 @@ P3_GRID := build/phase3_grids/$(DEFAULT_GRID_NAME)
 
 .PHONY: help build build-cpp build-nal grids verify test figures hopf-figures hopf-formal \
         run-cfg quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
-        campaign-phase2 campaign-phase3 campaign-phase4 campaign-hopf-stage2 campaign-hopf-stage3 campaign-hopf-audit \
+        campaign-phase2 campaign-phase3 campaign-phase4 campaign-hopf-stage2 campaign-hopf-audit \
         reproduce-all clean
 
 help:
@@ -25,8 +25,8 @@ help:
 	@echo "    make build-nal           Ensure gfortran & compile verbatim NAL F77 solver (build/nal/nsmg) (~3s)"
 	@echo "    make grids               Generate default 321x65 NACA 0012 C-grids for all .cfg files (~1s)"
 	@echo "    make verify              Build solver & run all pytest verification gates (~100s) [alias: make test]"
-	@echo "    make figures             Regenerate all 27 PNGs (18 baseline + 8 Hopf + 1 audit) from tracked data caches (~25s)"
-	@echo "    make hopf-figures        Regenerate the 8 Stage 2-3 Hopf extension PNGs + the audit figure (~7s)"
+	@echo "    make figures             Regenerate all 25 PNGs (18 baseline + 6 Hopf + 1 audit) from tracked data caches (~25s)"
+	@echo "    make hopf-figures        Regenerate the 6 Stage 2 M=0.725 Hopf PNGs + the audit figure (~7s)"
 	@echo "    make hopf-formal         Verify Lean 4 formal dynamical-systems proofs in formal/ (lake build)"
 	@echo ""
 	@echo "  Quick CFD Runs:"
@@ -40,8 +40,7 @@ help:
 	@echo "    make campaign-phase2     Full Phase 2 validation + 99-run OFAT sensitivity matrix"
 	@echo "    make campaign-phase3     Full Phase 3 118-run mechanism audit + multi-Mach + 56-run operator study"
 	@echo "    make campaign-phase4     Full Phase 4 WP2-WP5 audits (R_far, hysteresis, 641x129, BDF2 URANS, ablation)"
-	@echo "    make campaign-hopf-stage2  Full Stage 2 NACA 0012 Hopf eigenvalue tracking, c7.inp two-regime & SL fit"
-	@echo "    make campaign-hopf-stage3  Full Stage 3 NACA 0012 envelope + thickness + biconvex + RAE 2822 sweeps"
+	@echo "    make campaign-hopf-stage2  Stage 2 M=0.725 NACA 0012 Hopf tracking, c7.inp comparison, URANS & multiplicity"
 	@echo "    make campaign-hopf-audit   Independent M=0.725 audit: inner-iteration convergence, branch tracking, URANS (~3h)"
 	@echo "    make reproduce-all       Execute all C++ & NAL F77 campaigns, regenerate figures, and run verify"
 	@echo "    make clean               Remove gitignored build/ directory"
@@ -83,6 +82,7 @@ test: verify
 hopf-figures:
 	uv run python figures/plot_hopf_extension.py --fig-dir $(FIG_DIR)
 	uv run python figures/plot_hopf_audit.py --fig-dir $(FIG_DIR)
+	uv run python figures/plot_m0725_multiplicity.py --fig-dir $(FIG_DIR)
 
 # `lake exe cache get` fetches prebuilt Mathlib oleans first; without it a clean checkout compiles all of
 # Mathlib from source (hours).  Issue #2 Stage 2.5 requires the cache.
@@ -98,6 +98,7 @@ figures:
 	uv run python figures/plot_nal_reference.py --fig-dir $(FIG_DIR)
 	uv run python figures/plot_hopf_extension.py --fig-dir $(FIG_DIR)
 	uv run python figures/plot_hopf_audit.py --fig-dir $(FIG_DIR)
+	uv run python figures/plot_m0725_multiplicity.py --fig-dir $(FIG_DIR)
 
 run-cfg: build-cpp grids
 	OMP_NUM_THREADS=$(OMP_THREADS) ./build/singh_ns --config $(CFG) $(ARGS)
@@ -131,14 +132,17 @@ campaign-phase4: build-nal build-cpp
 
 campaign-hopf-stage2: build-cpp
 	uv run python experiments/hopf_extension/run_stage2_hopf_naca0012.py --stage all
-
-campaign-hopf-stage3: build-cpp
-	uv run python experiments/hopf_extension/run_stage3_envelope_and_airfoils.py --stage all
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task smooth_abc_seeds
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task smooth_sweeps
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task smooth_stability
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task fine641_branches
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task fine641_stability
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task assemble
 
 campaign-hopf-audit: build-cpp
 	uv run python experiments/hopf_extension/run_audit_m0725_branches.py --stage all
 
-reproduce-all: campaign-phase2 campaign-phase3 campaign-phase4 nal-reference campaign-hopf-stage2 campaign-hopf-stage3 figures verify
+reproduce-all: campaign-phase2 campaign-phase3 campaign-phase4 nal-reference campaign-hopf-stage2 figures verify
 
 clean:
 	rm -rf build

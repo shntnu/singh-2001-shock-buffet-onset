@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Figure 10: M_inf = 0.725 Branch-Multiplicity, Smoothing-Width, 641x129 Grid-Locking & Frozen Real-Mode Diagnostic.
+"""Generate Figure 10: M_inf = 0.725 Branch-Multiplicity, Smoothing-Width, 641x129 Shock-Spacing & Frozen Real-Mode Diagnostic.
 
 100% self-contained from committed CSV/JSON/NPZ files in `experiments/hopf_extension/` (no `build/` access required).
 """
@@ -164,7 +164,7 @@ def generate_multiplicity_figure(fig_dir: Path = DEFAULT_FIG_DIR) -> Path:
     ax_c.set_xlabel("Angle of attack $\\alpha$ (deg)")
     ax_c.set_ylabel("Sonic shock location $x_s / c$")
     ax_c2.set_ylabel("$641\\times 129$ growth rate $\\sigma_P$ ($U_\\infty / c$)", color="#7b3294")
-    ax_c.set_title("(c) $641\\times 129$ vs. $321\\times 65$ Shock-Cell Locking $x_s/c$ & Fine-Grid $\\sigma(\\alpha)$")
+    ax_c.set_title("(c) $641\\times 129$ vs. $321\\times 65$ Shock Position $x_s/c$ & Fine-Grid $\\sigma(\\alpha)$")
     ax_c.grid(True, alpha=0.3)
     h1, l1 = ax_c.get_legend_handles_labels()
     h2, l2 = ax_c2.get_legend_handles_labels()

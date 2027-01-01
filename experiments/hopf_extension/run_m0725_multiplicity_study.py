@@ -494,72 +494,114 @@ def build_farfield_matched_641_seed(
     return out_sav
 
 
-def converge_fine641_point(
+def _write_fine641_summary(out_dir: Path, alpha: float, solver_path: str, wall_s: float) -> dict[str, Any]:
+    res = read_cached_base_res(out_dir)
+    final_res = float(res) if res is not None else math.nan
+    cl = read_base_cl(out_dir)
+    surf = extract_surface_shock_and_sep(out_dir / "surface.csv", MACH)
+    info = {
+        "alpha_deg": alpha,
+        "smooth_c1_width": 1.0,
+        "CL": cl,
+        "res_l2_vol": final_res,
+        "converged": int(math.isfinite(final_res) and final_res <= BASE_RES_TOL),
+        "xs_sonic": float(surf["xs_sonic"]),
+        "sep_frac": float(surf["sep_frac"]),
+        "solver_path": solver_path,
+        "wall_s": round(wall_s, 1),
+    }
+    (out_dir / "eq_summary.json").write_text(json.dumps(info, indent=2))
+    print(
+        f"  [641x129] a={fmt_alpha_str(alpha)} ({solver_path}): CL={cl:.6f} xs={info['xs_sonic']:.4f} ||F||={final_res:.2e} in {info['wall_s']:.1f}s",
+        flush=True,
+    )
+    return info
+
+
+def run_fine641_sfd_jfnk_stages(
     g641: Path,
     seed_641_sav: Path,
     out_dir: Path,
     alpha: float,
-    jfnk_iters: int = 16,
-    polish_iters: int = 12,
+    stages: list[dict[str, Any]],
+    solver_path: str,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Converge a 641x129 equilibrium ||F(W*)||_L2 <= 1e-5 using short BDF2 face-smoothing (dt*=0.08 x 25,
-    avoiding buffet limit-cycle excitation) followed by 5L-W prec_cycles=6 Newton-FGMRES."""
+    """Execute an exact sequence of pure-641x129 BDF2-SFD + 5L-W Newton-FGMRES stages and write eq_summary.json.
+
+    Each stage dict specifies:
+      - name: subdirectory/log label
+      - dt: dual_time_dt (0.0 for pure JFNK with --max_cycles 0)
+      - steps: physical_steps
+      - ic: inner_cycles
+      - jfnk_iters: Newton iterations
+      - jfnk_tol: target residual L2 norm
+    """
     meta_json = out_dir / "eq_summary.json"
     if not force and meta_json.exists() and (out_dir / "restart.sav").exists():
         return json.loads(meta_json.read_text())
 
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    cmd = [
-        str(SOLVER), "--grid", str(g641), "--restart", str(seed_641_sav),
-        "--out_dir", str(out_dir), "--mach", f"{MACH:.4f}", "--alpha", f"{alpha:.4f}",
-        "--reynolds", f"{REYNOLDS:.6e}", "--farfield_vortex", "false",
-        "--smooth_c1", "true", "--mg_levels", "5", "--mg_cycle", "W",
-        "--mg_max_rel_change", "0.25", "--fmg", "false",
-        "--dual_time_dt", "0.08", "--physical_steps", "25", "--inner_cycles", "6",
-        "--inner_res_tol", "1e-3", "--sfd_chi", "0.45", "--sfd_delta", "8.0",
-        "--res_tol", "1e-9", "--prec_cycles", "6", "--jfnk_iters", str(jfnk_iters),
-        "--fgmres_iters", "32", "--jfnk_tol", "1.5e-6", "--print_every", "50",
-    ] + BL_FLAGS
-    run_solver(cmd, out_dir / "fine_jfnk.log", 4)
-    res = read_cached_base_res(out_dir)
-
-    if res is not None and BASE_RES_TOL < res < 5.0e-3:
-        pdir = out_dir / "_polish2"
-        pdir.mkdir(parents=True, exist_ok=True)
-        run_solver([
-            str(SOLVER), "--grid", str(g641), "--restart", str(out_dir / "restart.sav"),
-            "--out_dir", str(pdir), "--mach", f"{MACH:.4f}", "--alpha", f"{alpha:.4f}",
+    cur_sav = seed_641_sav
+    last_dir = out_dir
+    for idx, st in enumerate(stages):
+        sdir = out_dir if (len(stages) == 1 and st.get("in_place", False)) else (out_dir / f"_{st['name']}")
+        sdir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            str(SOLVER), "--grid", str(g641), "--restart", str(cur_sav),
+            "--out_dir", str(sdir), "--mach", f"{MACH:.4f}", "--alpha", f"{alpha:.4f}",
             "--reynolds", f"{REYNOLDS:.6e}", "--farfield_vortex", "false",
-            "--smooth_c1", "true", "--mg_levels", "5", "--mg_cycle", "W", "--fmg", "false",
-            "--max_cycles", "0", "--prec_cycles", "6", "--jfnk_iters", str(polish_iters),
-            "--fgmres_iters", "32", "--jfnk_tol", "1.5e-6",
-        ] + BL_FLAGS, pdir / "polish2.log", 4)
-        pres = read_cached_base_res(pdir)
-        if pres is not None and pres < res:
-            for fn in ("restart.sav", "surface.csv", "jfnk_history.csv"):
-                if (pdir / fn).exists():
-                    shutil.copyfile(pdir / fn, out_dir / fn)
-            res = pres
+            "--smooth_c1", "true", "--mg_levels", "5", "--mg_cycle", "W",
+            "--mg_max_rel_change", "0.25", "--fmg", "false",
+        ]
+        if float(st.get("dt", 0.0)) > 0.0 and int(st.get("steps", 0)) > 0:
+            cmd += [
+                "--dual_time_dt", str(st["dt"]),
+                "--physical_steps", str(st["steps"]),
+                "--inner_cycles", str(st.get("ic", 5)),
+                "--inner_res_tol", "1e-3",
+                "--sfd_chi", "0.45",
+                "--sfd_delta", "8.0",
+                "--res_tol", "1e-9",
+                "--print_every", str(st.get("print_every", 100)),
+            ]
+        else:
+            cmd += ["--max_cycles", "0"]
+        cmd += [
+            "--prec_cycles", "6",
+            "--jfnk_iters", str(st.get("jfnk_iters", 8)),
+            "--fgmres_iters", "32",
+            "--jfnk_tol", str(st.get("jfnk_tol", "1.0e-6")),
+        ] + BL_FLAGS
+        run_solver(cmd, sdir / f"{st['name']}.log", 4)
+        cur_sav = sdir / "restart.sav"
+        last_dir = sdir
 
-    final_res = float(res) if res is not None else math.nan
-    cl = read_base_cl(out_dir)
-    surf = extract_surface_shock_and_sep(out_dir / "surface.csv", MACH)
-    info = {
-        "alpha_deg": alpha, "smooth_c1_width": 1.0, "CL": cl,
-        "res_l2_vol": final_res,
-        "converged": int(math.isfinite(final_res) and final_res <= BASE_RES_TOL),
-        "xs_sonic": float(surf["xs_sonic"]), "sep_frac": float(surf["sep_frac"]),
-        "solver_path": "dt008_x25_plus_5LW_pc6_jfnk",
-        "wall_s": round(time.time() - t0, 1),
-    }
-    meta_json.write_text(json.dumps(info, indent=2))
-    print(f"  [641x129] a={alpha:.2f}: CL={cl:.6f} xs={info['xs_sonic']:.4f} ||F||={final_res:.2e} in {info['wall_s']:.1f}s", flush=True)
-    return info
+    if last_dir != out_dir:
+        for fn in ("restart.sav", "surface.csv", "jfnk_history.csv"):
+            if (last_dir / fn).exists():
+                shutil.copyfile(last_dir / fn, out_dir / fn)
+    return _write_fine641_summary(out_dir, alpha, solver_path, time.time() - t0)
+
+
+def _copy_fine641_state(src_dir: Path, dst_dir: Path, solver_path_override: str | None = None) -> None:
+    """Explicitly copy an already-converged 641x129 turnaround or shared-branch equilibrium."""
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for fn in ("restart.sav", "surface.csv", "jfnk_history.csv", "eq_summary.json"):
+        if (src_dir / fn).exists():
+            shutil.copyfile(src_dir / fn, dst_dir / fn)
+    if solver_path_override is not None and (dst_dir / "eq_summary.json").exists():
+        d = json.loads((dst_dir / "eq_summary.json").read_text())
+        d["solver_path"] = solver_path_override
+        (dst_dir / "eq_summary.json").write_text(json.dumps(d, indent=2))
 
 
 def task_fine641_branches(part: str = "all", index_range: str | None = None, force: bool = False) -> None:
+    """Reproduce all 20 rows of `m0725_641x129_multiplicity.csv` (6 prolongated 321x65 A/B/C seeds +
+    14 sweep_dn/sweep_up rows from 11 distinct fine-grid sweep solves and 3 explicit state reuses:
+    `sweep_dn/a4.50` reuses `abc_seeds/a4.50_seedA`, `sweep_up/a4.30` reuses turnaround `sweep_dn/a4.30`,
+    and `sweep_up/a4.43` reuses shared-branch `sweep_dn/a4.43`)."""
     print(f"\n=== [Part 2a] 641x129 Fine-Grid Multiplicity Study (part={part}) ===", flush=True)
     g321 = ensure_grid_321()
     g641 = ensure_grid_641()
@@ -569,60 +611,150 @@ def task_fine641_branches(part: str = "all", index_range: str | None = None, for
     coarse_hint = s2_root / "branch_A" / "a4.50" / "restart.sav"
 
     if part in ("all", "seed_abc"):
-        # Use exact-alpha 321x65 A/B/C restarts so outer R=15c far-field matches target alpha
-        coarse_seeds = [
-            (4.50, "A", w1_abc / "a4.50_seedA" / "restart.sav"),
-            (4.68, "A", w1_abc / "a4.68_seedA" / "restart.sav"),
-            (4.68, "B", w1_abc / "a4.68_seedB" / "restart.sav"),
-            (4.70, "A", w1_abc / "a4.70_seedA" / "restart.sav"),
-            (4.70, "B", w1_abc / "a4.70_seedB" / "restart.sav"),
-            (4.70, "C", w1_abc / "a4.70_seedC" / "restart.sav"),
+        # Exact 6 prolongated 321x65 A/B/C seed tests on 641x129:
+        # - 4.50 seedA converges to ||F|| = 1.92e-6 via dt*=0.06x40 local sharpen + dt*=0.15x260 SFD+JFNK.
+        # - 4.68 seed{A,B} and 4.70 seed{A,B,C} lie ~0.28 deg post-onset on 641x129 and stall > 1e-5 (converged=0).
+        coarse_seeds: list[tuple[float, str, Path, str, list[dict[str, Any]]]] = [
+            (
+                4.50, "A", w1_abc / "a4.50_seedA" / "restart.sav", "sfd_plus_newton",
+                [
+                    {"name": "local_sharpen", "dt": 0.06, "steps": 40, "ic": 5, "jfnk_iters": 16, "jfnk_tol": "1.5e-6"},
+                    {"name": "sfd_newton", "dt": 0.15, "steps": 260, "ic": 6, "jfnk_iters": 14, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+            (
+                4.68, "A", w1_abc / "a4.68_seedA" / "restart.sav", "interp_dt006_plus_5LW_pure_jfnk",
+                [
+                    {"name": "fine_jfnk", "dt": 0.06, "steps": 25, "ic": 6, "jfnk_iters": 18, "jfnk_tol": "1.5e-6"},
+                    {"name": "pure_jfnk_finish", "dt": 0.0, "steps": 0, "jfnk_iters": 14, "jfnk_tol": "1.5e-6"},
+                ],
+            ),
+            (
+                4.68, "B", w1_abc / "a4.68_seedB" / "restart.sav", "interp_dt006_plus_5LW_pure_jfnk",
+                [
+                    {"name": "fine_jfnk", "dt": 0.06, "steps": 25, "ic": 6, "jfnk_iters": 18, "jfnk_tol": "1.5e-6"},
+                    {"name": "pure_jfnk_finish", "dt": 0.0, "steps": 0, "jfnk_iters": 14, "jfnk_tol": "1.5e-6"},
+                ],
+            ),
+            (
+                4.70, "A", w1_abc / "a4.70_seedA" / "restart.sav", "interp_dt008_x25_plus_5LW_pc6_jfnk",
+                [{"name": "fine_jfnk", "dt": 0.08, "steps": 25, "ic": 6, "jfnk_iters": 16, "jfnk_tol": "1.5e-6", "in_place": True}],
+            ),
+            (
+                4.70, "B", w1_abc / "a4.70_seedB" / "restart.sav", "interp_dt008_x25_plus_5LW_pc6_jfnk",
+                [{"name": "fine_jfnk", "dt": 0.08, "steps": 25, "ic": 6, "jfnk_iters": 16, "jfnk_tol": "1.5e-6", "in_place": True}],
+            ),
+            (
+                4.70, "C", w1_abc / "a4.70_seedC" / "restart.sav", "interp_dt008_x25_plus_5LW_pc6_jfnk",
+                [{"name": "fine_jfnk", "dt": 0.08, "steps": 25, "ic": 6, "jfnk_iters": 16, "jfnk_tol": "1.5e-6", "in_place": True}],
+            ),
         ]
-        sel = slice_jobs(coarse_seeds, index_range)
-        for alpha, br_s, csav in sel:
+        for alpha, br_s, csav, spath, stages in slice_jobs(coarse_seeds, index_range):
             interp_sav = froot / "_interp_seeds" / f"a{alpha:.2f}_exact321_{br_s}.sav"
             if not interp_sav.exists() or force:
                 interpolate_restart_321_to_641(csav, interp_sav)
             odir = froot / "abc_seeds" / f"a{alpha:.2f}_seed{br_s}"
-            converge_fine641_point(g641, interp_sav, odir, alpha, jfnk_iters=20, polish_iters=16, force=force)
+            run_fine641_sfd_jfnk_stages(g641, interp_sav, odir, alpha, stages, spath, force=force)
 
     if part in ("all", "sweep_dn"):
-        # Sweep downward from 4.50 -> 4.30 deg on 641x129 (4.50 and 4.46 already at < 2e-6!)
-        dn_list = list(reversed(FINE_SWEEP_ALPHAS))  # [4.50, 4.46, 4.43, 4.40, 4.35, 4.30]
-        sel_d = slice_jobs(list(enumerate(dn_list)), index_range)
-        for idx_d, a in sel_d:
-            odir = froot / "sweep_dn" / f"a{a:.2f}"
-            if not force and (odir / "eq_summary.json").exists():
+        # Downward sweep 4.50 -> 4.46 -> 4.43 -> 4.415 -> 4.40 -> 4.35 -> 4.30 (6 distinct solves + 4.50 seedA reuse)
+        dn_specs: list[tuple[float, str, bool, str, list[dict[str, Any]]]] = [
+            # (alpha, prev_rel_path, use_farfield_blend, solver_path, stages)
+            (4.50, "abc_seeds/a4.50_seedA", False, "cached_converged_641", []),
+            (
+                4.46, "sweep_dn/a4.50", True, "cached_converged_641",
+                [
+                    {"name": "ff_dt008", "dt": 0.08, "steps": 25, "ic": 6, "jfnk_iters": 10, "jfnk_tol": "1.5e-6"},
+                    {"name": "p2", "dt": 0.0, "steps": 0, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+            (
+                4.43, "sweep_dn/a4.46", True, "sfd_fold_jump_to_upper_plus_jfnk",
+                [
+                    {"name": "fine_jfnk", "dt": 0.08, "steps": 25, "ic": 6, "jfnk_iters": 16, "jfnk_tol": "1.5e-6"},
+                    {"name": "sfd_flush", "dt": 0.15, "steps": 260, "ic": 6, "jfnk_iters": 6, "jfnk_tol": "1.5e-6"},
+                    {"name": "upper_polish", "dt": 0.15, "steps": 120, "ic": 6, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+            (
+                4.415, "sweep_dn/a4.43", False, "pure641_sfd200_dt020_plus_5LW_pc6_jfnk",
+                [{"name": "work_dt020", "dt": 0.20, "steps": 200, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"}],
+            ),
+            (
+                4.40, "sweep_dn/a4.43", True, "sfd_dt025_plus_5LW_pc6_jfnk",
+                [
+                    {"name": "ff_sfd_polish", "dt": 0.15, "steps": 120, "ic": 6, "jfnk_iters": 10, "jfnk_tol": "1.5e-6"},
+                    {"name": "sfd_jfnk", "dt": 0.15, "steps": 220, "ic": 6, "jfnk_iters": 12, "jfnk_tol": "1.5e-6"},
+                    {"name": "sfd_dt025", "dt": 0.25, "steps": 220, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+            (
+                4.35, "sweep_dn/a4.40", False, "pure641_sfd280_dt025_plus_5LW_pc6_jfnk",
+                [{"name": "work_dt025", "dt": 0.25, "steps": 280, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"}],
+            ),
+            (
+                4.30, "sweep_dn/a4.35", False, "pure641_sfd160_dt025_plus_5LW_pc6_jfnk",
+                [
+                    {"name": "work_dt025", "dt": 0.25, "steps": 280, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                    {"name": "work_dt025_b", "dt": 0.25, "steps": 160, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+        ]
+        for a, prev_rel, use_ff, spath, stages in slice_jobs(dn_specs, index_range):
+            odir = froot / "sweep_dn" / fmt_alpha_dir(a)
+            if not force and (odir / "eq_summary.json").exists() and (odir / "restart.sav").exists():
                 continue
-            if idx_d == 0:
-                prev_sav = froot / "abc_seeds" / "a4.50_seedA" / "restart.sav"
-                seed_sav = build_farfield_matched_641_seed(g321, prev_sav, a, odir, coarse_hint)
-            else:
-                prev_sav = froot / "sweep_dn" / f"a{dn_list[idx_d - 1]:.2f}" / "restart.sav"
-                seed_sav = build_farfield_matched_641_seed(g321, prev_sav, a, odir, coarse_hint)
-            converge_fine641_point(g641, seed_sav, odir, a, jfnk_iters=16, polish_iters=12, force=force)
+            src_dir = froot / prev_rel
+            if not stages:
+                _copy_fine641_state(src_dir, odir, solver_path_override=spath)
+                continue
+            prev_sav = src_dir / "restart.sav"
+            seed_sav = build_farfield_matched_641_seed(g321, prev_sav, a, odir, coarse_hint) if use_ff else prev_sav
+            run_fine641_sfd_jfnk_stages(g641, seed_sav, odir, a, stages, spath, force=force)
 
     if part in ("all", "sweep_up"):
-        # Sweep upward from converged 641x129 4.30 deg -> 4.50 deg to test hysteresis/multiplicity across [4.30, 4.50]
-        up_list = FINE_SWEEP_ALPHAS  # [4.30, 4.35, 4.40, 4.43, 4.46, 4.50]
-        sel_u = slice_jobs(list(enumerate(up_list)), index_range)
-        for idx_u, a in sel_u:
-            odir = froot / "sweep_up" / f"a{a:.2f}"
-            if not force and (odir / "eq_summary.json").exists():
+        # Upward sweep 4.30 -> 4.35 -> 4.40 -> 4.415 -> 4.43 -> 4.46 -> 4.50 (5 distinct solves + 2 shared-state reuses:
+        # 4.30 turnaround copy from sweep_dn/a4.30, and 4.43 shared F_B copy from sweep_dn/a4.43)
+        up_specs: list[tuple[float, str, str, list[dict[str, Any]]]] = [
+            (4.30, "sweep_dn/a4.30", "pure641_sfd160_dt025_plus_5LW_pc6_jfnk", []),
+            (
+                4.35, "sweep_up/a4.30", "pure641_sfd260_dt025_plus_5LW_pc6_jfnk",
+                [{"name": "work_dt025_b", "dt": 0.25, "steps": 260, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"}],
+            ),
+            (
+                4.40, "sweep_up/a4.35", "pure641_sfd260_dt025_plus_5LW_pc6_jfnk",
+                [{"name": "work_dt025_b", "dt": 0.25, "steps": 260, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"}],
+            ),
+            (
+                4.415, "sweep_up/a4.40", "pure641_sfd160_dt025_plus_5LW_pc6_jfnk",
+                [
+                    {"name": "pre_dt020", "dt": 0.20, "steps": 200, "ic": 5, "jfnk_iters": 10, "jfnk_tol": "1.5e-6"},
+                    {"name": "work_dt025", "dt": 0.25, "steps": 160, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+            (4.43, "sweep_dn/a4.43", "sfd_fold_jump_to_upper_plus_jfnk", []),
+            (
+                4.46, "sweep_up/a4.43", "sfd180_dt015_plus_5LW_pc6_jfnk",
+                [{"name": "sfd_jfnk", "dt": 0.15, "steps": 180, "ic": 6, "jfnk_iters": 12, "jfnk_tol": "1.0e-6"}],
+            ),
+            (
+                4.50, "sweep_up/a4.46", "pure641_sfd160_dt025_plus_5LW_pc6_jfnk",
+                [
+                    {"name": "sfd_jfnk", "dt": 0.15, "steps": 180, "ic": 6, "jfnk_iters": 14, "jfnk_tol": "1.5e-6"},
+                    {"name": "sfd_dt025", "dt": 0.25, "steps": 220, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.5e-6"},
+                    {"name": "work_dt025", "dt": 0.25, "steps": 160, "ic": 5, "jfnk_iters": 8, "jfnk_tol": "1.0e-6"},
+                ],
+            ),
+        ]
+        for a, prev_rel, spath, stages in slice_jobs(up_specs, index_range):
+            odir = froot / "sweep_up" / fmt_alpha_dir(a)
+            if not force and (odir / "eq_summary.json").exists() and (odir / "restart.sav").exists():
                 continue
-            if idx_u == 0:
-                dn_430 = froot / "sweep_dn" / f"a{a:.2f}"
-                if (dn_430 / "eq_summary.json").exists():
-                    odir.mkdir(parents=True, exist_ok=True)
-                    for fn in ("restart.sav", "surface.csv", "jfnk_history.csv", "eq_summary.json"):
-                        if (dn_430 / fn).exists():
-                            shutil.copyfile(dn_430 / fn, odir / fn)
-                    continue
-                raise RuntimeError("Run sweep_dn down to 4.30 deg first so sweep_up starts from a 1e-6 641x129 equilibrium")
-            else:
-                prev_sav = froot / "sweep_up" / f"a{up_list[idx_u - 1]:.2f}" / "restart.sav"
-                seed_sav = build_farfield_matched_641_seed(g321, prev_sav, a, odir, coarse_hint)
-            converge_fine641_point(g641, seed_sav, odir, a, jfnk_iters=16, polish_iters=12, force=force)
+            src_dir = froot / prev_rel
+            if not stages:
+                _copy_fine641_state(src_dir, odir, solver_path_override=spath)
+                continue
+            run_fine641_sfd_jfnk_stages(g641, src_dir / "restart.sav", odir, a, stages, spath, force=force)
 
 
 # ---------------------------------------------------------------------------
@@ -676,8 +808,13 @@ def task_fine641_stability(index_range: str | None = None, force: bool = False) 
 # ---------------------------------------------------------------------------
 # Task 3: Extract Frozen-mu_t Real (omega=0) Eigenmode & Assemble All Study CSVs/JSON
 # ---------------------------------------------------------------------------
-def extract_frozen_real_eigenmode() -> dict[str, Any]:
-    """Read the already-computed 4L-W x 40 frozen-mu_t real (omega=0) eigenvector from eigenmode_lead.bin."""
+def extract_frozen_real_eigenmode(grid_321: Path) -> dict[str, Any]:
+    """Read the already-computed 4L-W x 40 frozen-mu_t real (omega=0) eigenvector from eigenmode_lead.bin,
+    reporting both unweighted cell-summed (rho', u', v', p') and cell-area-weighted (rho', u', p') fractions,
+    plus the overlap window (0.43, 0.60] x (0, 0.15] between the upper-shock and separated-shear boxes."""
+    sys.path.insert(0, str(REPO_ROOT / "grids"))
+    from generate_cgrid import read_binary_grid
+
     fdir = STAGE2_DIR / "m0725_321x65_postaudit" / "stab_frozen_B_a4.68"
     ebin = fdir / "eigenmode_lead.bin"
     cert = json.loads((fdir / "certificate.json").read_text())
@@ -703,11 +840,24 @@ def extract_frozen_real_eigenmode() -> dict[str, Any]:
     )
     shutil.copyfile(fdir / "eigenmode_surface.csv", EXP_DIR / "m0725_frozen_real_eigenmode_surface.csv")
 
-    # Quantify where the real eigenvector energy is concentrated
-    ke = drho_r ** 2 + du_r ** 2 + dv_r ** 2 + dp_r ** 2
-    tot = float(np.sum(ke))
+    X, Y, _, _ = read_binary_grid(grid_321)
+    x00, y00 = X[:-1, :-1].T, Y[:-1, :-1].T
+    x10, y10 = X[1:, :-1].T, Y[1:, :-1].T
+    x11, y11 = X[1:, 1:].T, Y[1:, 1:].T
+    x01, y01 = X[:-1, 1:].T, Y[:-1, 1:].T
+    cell_area = 0.5 * np.abs((x11 - x00) * (y01 - y10) - (y11 - y00) * (x01 - x10))
+
+    # Unweighted 4-field cell sum vs cell-area-weighted 3-field (rho', u', p', matching stored NPZ) & 4-field norms
+    ke_cell = drho_r ** 2 + du_r ** 2 + dv_r ** 2 + dp_r ** 2
+    tot_cell = float(np.sum(ke_cell))
+    ke_area_rup = cell_area * (drho_r ** 2 + du_r ** 2 + dp_r ** 2)
+    tot_area_rup = float(np.sum(ke_area_rup))
+    ke_area_full = cell_area * ke_cell
+    tot_area_full = float(np.sum(ke_area_full))
+
     upper_shock_mask = (xc >= 0.30) & (xc <= 0.60) & (yc > 0.0) & (yc <= 0.25)
     upper_sep_bl_mask = (xc > 0.43) & (xc <= 1.05) & (yc > 0.0) & (yc <= 0.15)
+    overlap_mask = upper_shock_mask & upper_sep_bl_mask
     wake_mask = (xc > 1.05) & (np.abs(yc) <= 0.25)
     lower_mask = (xc >= 0.0) & (xc <= 1.05) & (yc < 0.0) & (yc >= -0.25)
     idx_max = np.unravel_index(int(np.argmax(np.abs(du_r))), du_r.shape)
@@ -725,10 +875,18 @@ def extract_frozen_real_eigenmode() -> dict[str, Any]:
         "peak_du_y": float(yc[idx_max]),
         "peak_dp_x": float(xc[idx_pmax]),
         "peak_dp_y": float(yc[idx_pmax]),
-        "energy_frac_upper_shock_030_060": float(np.sum(ke[upper_shock_mask]) / max(tot, 1e-30)),
-        "energy_frac_upper_sep_shear_043_105": float(np.sum(ke[upper_sep_bl_mask]) / max(tot, 1e-30)),
-        "energy_frac_wake_gt_105": float(np.sum(ke[wake_mask]) / max(tot, 1e-30)),
-        "energy_frac_lower_side": float(np.sum(ke[lower_mask]) / max(tot, 1e-30)),
+        "energy_frac_upper_shock_030_060": float(np.sum(ke_cell[upper_shock_mask]) / max(tot_cell, 1e-30)),
+        "energy_frac_upper_sep_shear_043_105": float(np.sum(ke_cell[upper_sep_bl_mask]) / max(tot_cell, 1e-30)),
+        "energy_frac_window_overlap_043_060": float(np.sum(ke_cell[overlap_mask]) / max(tot_cell, 1e-30)),
+        "energy_frac_wake_gt_105": float(np.sum(ke_cell[wake_mask]) / max(tot_cell, 1e-30)),
+        "energy_frac_lower_side": float(np.sum(ke_cell[lower_mask]) / max(tot_cell, 1e-30)),
+        "area_weighted_rup_frac_upper_shock_030_060": float(np.sum(ke_area_rup[upper_shock_mask]) / max(tot_area_rup, 1e-30)),
+        "area_weighted_rup_frac_upper_sep_shear_043_105": float(np.sum(ke_area_rup[upper_sep_bl_mask]) / max(tot_area_rup, 1e-30)),
+        "area_weighted_rup_frac_window_overlap_043_060": float(np.sum(ke_area_rup[overlap_mask]) / max(tot_area_rup, 1e-30)),
+        "area_weighted_rup_frac_wake_gt_105": float(np.sum(ke_area_rup[wake_mask]) / max(tot_area_rup, 1e-30)),
+        "area_weighted_rup_frac_lower_side": float(np.sum(ke_area_rup[lower_mask]) / max(tot_area_rup, 1e-30)),
+        "area_weighted_full_frac_upper_shock_030_060": float(np.sum(ke_area_full[upper_shock_mask]) / max(tot_area_full, 1e-30)),
+        "area_weighted_full_frac_upper_sep_shear_043_105": float(np.sum(ke_area_full[upper_sep_bl_mask]) / max(tot_area_full, 1e-30)),
     }
 
 
@@ -802,7 +960,7 @@ def task_assemble() -> None:
                     "span_dxs_in_cells": fmt_opt(span_xs / dx_321, ".2f"),
                 })
 
-        # 0.02-deg upward and downward sweeps
+        # 0.02-deg upward and downward sweeps (converged-only coexistence span: ||F||_L2 <= 1e-5 on BOTH states)
         max_hyst_cl = 0.0
         max_hyst_xs = 0.0
         for a_k in SWEEP_ALPHAS_002:
@@ -810,8 +968,14 @@ def task_assemble() -> None:
             dn_p = wroot / "sweep_down" / f"a{a_k:.2f}" / "eq_summary.json"
             du = json.loads(up_p.read_text()) if up_p.exists() else None
             dd = json.loads(dn_p.read_text()) if dn_p.exists() else None
-            hcl = abs(float(du["CL"]) - float(dd["CL"])) if (du and dd) else 0.0
-            hxs = abs(float(du["xs_sonic"]) - float(dd["xs_sonic"])) if (du and dd) else 0.0
+            both_conv = (
+                du is not None
+                and dd is not None
+                and int(du.get("converged", 1)) == 1
+                and int(dd.get("converged", 1)) == 1
+            )
+            hcl = abs(float(du["CL"]) - float(dd["CL"])) if both_conv else 0.0
+            hxs = abs(float(du["xs_sonic"]) - float(dd["xs_sonic"])) if both_conv else 0.0
             max_hyst_cl = max(max_hyst_cl, hcl)
             max_hyst_xs = max(max_hyst_xs, hxs)
             for cname, dx in [("sweep_up", du), ("sweep_down", dd)]:
@@ -1043,9 +1207,8 @@ def task_assemble() -> None:
             w.writeheader()
             w.writerows(f_bracket_rows)
 
-    frozen_diag = extract_frozen_real_eigenmode()
+    frozen_diag = extract_frozen_real_eigenmode(g321)
     summary = {
-        "provisional": True,
         "mach": MACH,
         "reynolds": REYNOLDS,
         "upper_shock_cell_dx_321x65": dx_321,

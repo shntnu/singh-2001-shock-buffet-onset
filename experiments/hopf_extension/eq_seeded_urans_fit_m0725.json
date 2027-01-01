@@ -1,10 +1,9 @@
 {
-  "provisional": true,
   "protocol": "equilibrium_seeded_4LWx40",
   "n_cases": 4,
   "n_saturated_oscillating": 1,
-  "stuart_landau_valid": false,
-  "nonlinear_regime": "large_amplitude_slow_scale_relaxation_not_stuart_landau",
+  "small_amplitude_single_harmonic_valid": false,
+  "nonlinear_regime": "large_amplitude_slow_scale_excursion",
   "cases": [
     {
       "branch": "B",
