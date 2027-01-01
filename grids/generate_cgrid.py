@@ -30,6 +30,59 @@ from scipy.optimize import brentq
 GRID_MAGIC = b"SGHGRID1"
 
 
+SUPPORTED_AIRFOILS = (
+    "naca0009",
+    "naca0010",
+    "naca0012",
+    "naca0015",
+    "biconvex14",
+    "biconvex18",
+    "rae2822",
+)
+
+# Exact 65-station RAE 2822 coordinates from Cook, McDonald & Firmin (1979),
+# AGARD Advisory Report No. 138, Paper A6, Table 6.1 (x = sin^2(k * pi / 128), closed TE).
+RAE2822_UPPER_XY = np.array([
+    [0.000000, 0.000000], [0.000602, 0.003165], [0.002408, 0.006306], [0.005412, 0.009416],
+    [0.009607, 0.012480], [0.014984, 0.015489], [0.021530, 0.018441], [0.029228, 0.021348],
+    [0.038060, 0.024219], [0.048005, 0.027062], [0.059039, 0.029874], [0.071136, 0.032644],
+    [0.084265, 0.035360], [0.098396, 0.038011], [0.113495, 0.040585], [0.129524, 0.043071],
+    [0.146447, 0.045457], [0.164221, 0.047729], [0.182803, 0.049874], [0.202150, 0.051885],
+    [0.222215, 0.053753], [0.242949, 0.055470], [0.264302, 0.057026], [0.286222, 0.058414],
+    [0.308658, 0.059629], [0.331555, 0.060660], [0.354858, 0.061497], [0.378510, 0.062133],
+    [0.402455, 0.062562], [0.426635, 0.062779], [0.450991, 0.062774], [0.475466, 0.062530],
+    [0.500000, 0.062029], [0.524534, 0.061254], [0.549009, 0.060194], [0.573365, 0.058845],
+    [0.597545, 0.057218], [0.621490, 0.055344], [0.645142, 0.053258], [0.668445, 0.050993],
+    [0.691342, 0.048575], [0.713778, 0.046029], [0.735698, 0.043377], [0.757051, 0.040641],
+    [0.777785, 0.037847], [0.797850, 0.035017], [0.817197, 0.032176], [0.835779, 0.029347],
+    [0.853553, 0.026554], [0.870476, 0.023817], [0.886505, 0.021153], [0.901604, 0.018580],
+    [0.915735, 0.016113], [0.928864, 0.013769], [0.940961, 0.011562], [0.951995, 0.009508],
+    [0.961940, 0.007622], [0.970772, 0.005915], [0.978470, 0.004401], [0.985016, 0.003092],
+    [0.990393, 0.002001], [0.994588, 0.001137], [0.997592, 0.000510], [0.999398, 0.000128],
+    [1.000000, 0.000000],
+], dtype=np.float64)
+
+RAE2822_LOWER_XY = np.array([
+    [0.000000,  0.000000], [0.000602, -0.003160], [0.002408, -0.006308], [0.005412, -0.009443],
+    [0.009607, -0.012559], [0.014984, -0.015649], [0.021530, -0.018707], [0.029228, -0.021722],
+    [0.038060, -0.024685], [0.048005, -0.027586], [0.059039, -0.030416], [0.071136, -0.033170],
+    [0.084265, -0.035843], [0.098396, -0.038431], [0.113495, -0.040929], [0.129524, -0.043326],
+    [0.146447, -0.045610], [0.164221, -0.047773], [0.182803, -0.049805], [0.202150, -0.051694],
+    [0.222215, -0.053427], [0.242949, -0.054994], [0.264302, -0.056376], [0.286222, -0.057547],
+    [0.308658, -0.058459], [0.331555, -0.059046], [0.354858, -0.059236], [0.378510, -0.058974],
+    [0.402455, -0.058224], [0.426635, -0.056979], [0.450991, -0.055257], [0.475466, -0.053099],
+    [0.500000, -0.050563], [0.524534, -0.047719], [0.549009, -0.044642], [0.573365, -0.041397],
+    [0.597545, -0.038043], [0.621490, -0.034631], [0.645142, -0.031207], [0.668445, -0.027814],
+    [0.691342, -0.024495], [0.713778, -0.021289], [0.735698, -0.018232], [0.757051, -0.015357],
+    [0.777785, -0.012690], [0.797850, -0.010244], [0.817197, -0.008027], [0.835779, -0.006048],
+    [0.853553, -0.004314], [0.870476, -0.002829], [0.886505, -0.001592], [0.901604, -0.000600],
+    [0.915735,  0.000157], [0.928864,  0.000694], [0.940961,  0.001033], [0.951995,  0.001197],
+    [0.961940,  0.001212], [0.970772,  0.001112], [0.978470,  0.000935], [0.985016,  0.000719],
+    [0.990393,  0.000497], [0.994588,  0.000296], [0.997592,  0.000137], [0.999398,  0.000035],
+    [1.000000,  0.000000],
+], dtype=np.float64)
+
+
 def naca0012_y(x: np.ndarray, te_mode: Literal["mod_x4", "tmr_scaled"] = "mod_x4") -> np.ndarray:
     """Return upper-surface y(x) for closed-TE NACA 0012 on x in [0, 1]."""
     x_clip = np.clip(x, 0.0, 1.0)
@@ -60,6 +113,71 @@ def naca0012_y(x: np.ndarray, te_mode: Literal["mod_x4", "tmr_scaled"] = "mod_x4
     y = np.where(x_clip <= 0.0, 0.0, y)
     y = np.where(x_clip >= 1.0, 0.0, y)
     return y
+
+
+def biconvex_y(x: np.ndarray, tc: float) -> np.ndarray:
+    """Symmetric sharp-LE/TE circular-arc biconvex upper surface y(x) of thickness ratio tc."""
+    x_clip = np.clip(x, 0.0, 1.0)
+    R = (1.0 + tc * tc) / (4.0 * tc)
+    y = np.sqrt(np.maximum(R * R - (x_clip - 0.5) ** 2, 0.0)) - (R - 0.5 * tc)
+    y = np.where((x_clip <= 0.0) | (x_clip >= 1.0), 0.0, y)
+    return y
+
+
+def rae2822_y(x: np.ndarray, side: Literal["upper", "lower"]) -> np.ndarray:
+    """C^2 cubic-spline evaluation of AGARD-AR-138 RAE 2822 in angular coordinate theta = arcsin(sqrt(x))."""
+    from scipy.interpolate import CubicSpline
+
+    pts = RAE2822_UPPER_XY if side == "upper" else RAE2822_LOWER_XY
+    th_tab = np.arcsin(np.sqrt(np.clip(pts[:, 0], 0.0, 1.0)))
+    th_tab[0] = 0.0
+    th_tab[-1] = 0.5 * math.pi
+    cs = CubicSpline(th_tab, pts[:, 1], bc_type="natural")
+
+    x_clip = np.clip(x, 0.0, 1.0)
+    th = np.arcsin(np.sqrt(x_clip))
+    y = cs(th)
+    y = np.where((x_clip <= 0.0) | (x_clip >= 1.0), 0.0, y)
+    return y
+
+
+def airfoil_info(airfoil: str) -> dict:
+    af = airfoil.lower()
+    if af == "naca0009":
+        return {"name": af, "symmetric": True, "sharp_le": False, "tc": 0.09}
+    if af == "naca0010":
+        return {"name": af, "symmetric": True, "sharp_le": False, "tc": 0.10}
+    if af == "naca0012":
+        return {"name": af, "symmetric": True, "sharp_le": False, "tc": 0.12}
+    if af == "naca0015":
+        return {"name": af, "symmetric": True, "sharp_le": False, "tc": 0.15}
+    if af == "biconvex14":
+        return {"name": af, "symmetric": True, "sharp_le": True, "tc": 0.14}
+    if af == "biconvex18":
+        return {"name": af, "symmetric": True, "sharp_le": True, "tc": 0.18}
+    if af == "rae2822":
+        return {"name": af, "symmetric": False, "sharp_le": False, "tc": 0.121}
+    raise ValueError(f"Unsupported airfoil {airfoil!r}; expected one of {SUPPORTED_AIRFOILS}")
+
+
+def airfoil_surface_y(
+    x: np.ndarray,
+    airfoil: str = "naca0012",
+    side: Literal["upper", "lower"] = "upper",
+    te_mode: Literal["mod_x4", "tmr_scaled"] = "mod_x4",
+) -> np.ndarray:
+    af = airfoil.lower()
+    if af in ("naca0009", "naca0010", "naca0012", "naca0015"):
+        tc = airfoil_info(af)["tc"]
+        y = (tc / 0.12) * naca0012_y(x, te_mode) if af != "naca0012" else naca0012_y(x, te_mode)
+        return y if side == "upper" else -y
+    if af in ("biconvex14", "biconvex18"):
+        tc = airfoil_info(af)["tc"]
+        y = biconvex_y(x, tc)
+        return y if side == "upper" else -y
+    if af == "rae2822":
+        return rae2822_y(x, side)
+    raise ValueError(f"Unsupported airfoil: {airfoil}")
 
 
 def vinokur_two_sided(n_cells: int, ds0: float, ds1: float) -> np.ndarray:
@@ -129,30 +247,33 @@ def distribute_airfoil_upper(
     dist_mode: Literal["vinokur", "cosine", "cosine_blend"] = "vinokur",
     ds_le: float = 0.0015,
     ds_te: float = 0.0020,
+    airfoil: str = "naca0012",
+    side: Literal["upper", "lower"] = "upper",
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Distribute n_af + 1 nodes on the upper airfoil from LE (0,0) to TE (1,0)."""
+    """Distribute n_af + 1 nodes on an airfoil side from LE (0,0) to TE (1,0)."""
+    info = airfoil_info(airfoil)
     if dist_mode == "cosine":
         theta = np.linspace(0.0, math.pi, n_af + 1)
         x = 0.5 * (1.0 - np.cos(theta))
         x[0] = 0.0
         x[-1] = 1.0
-        return x, naca0012_y(x, te_mode)
+        return x, airfoil_surface_y(x, airfoil, side, te_mode)
 
     if dist_mode == "cosine_blend":
         xi = np.linspace(0.0, 1.0, n_af + 1)
         x = 0.6 * 0.5 * (1.0 - np.cos(math.pi * xi)) + 0.4 * xi
         x[0] = 0.0
         x[-1] = 1.0
-        return x, naca0012_y(x, te_mode)
+        return x, airfoil_surface_y(x, airfoil, side, te_mode)
 
     if dist_mode != "vinokur":
         raise ValueError(f"Unknown dist_mode: {dist_mode}")
 
-    # Dense parameterization in u = sqrt(x) so nose curvature is resolved cleanly
     n_dense = 20001
     u_dense = np.linspace(0.0, 1.0, n_dense)
-    x_dense = u_dense**2
-    y_dense = naca0012_y(x_dense, te_mode)
+    # Blunt-nose airfoils resolve sqrt(x) curvature via x = u^2; sharp-LE biconvex uses linear x = u
+    x_dense = u_dense if info["sharp_le"] else (u_dense**2)
+    y_dense = airfoil_surface_y(x_dense, airfoil, side, te_mode)
     ds_seg = np.hypot(np.diff(x_dense), np.diff(y_dense))
     s_dense = np.concatenate([[0.0], np.cumsum(ds_seg)])
     total_arc = float(s_dense[-1])
@@ -160,14 +281,14 @@ def distribute_airfoil_upper(
     s_norm = vinokur_two_sided(n_af, ds_le / total_arc, ds_te / total_arc)
     s_target = s_norm * total_arc
     u_nodes = np.interp(s_target, s_dense, u_dense)
-    x = u_nodes**2
+    x = u_nodes if info["sharp_le"] else (u_nodes**2)
     x[0] = 0.0
     x[-1] = 1.0
-    y = naca0012_y(x, te_mode)
+    y = airfoil_surface_y(x, airfoil, side, te_mode)
     return x, y
 
 
-def smooth_normals_upper(x_in: np.ndarray, y_in: np.ndarray, n_af: int) -> tuple[np.ndarray, np.ndarray]:
+def smooth_normals_upper(x_in: np.ndarray, y_in: np.ndarray, n_af: int, sharp_le: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """Compute monotonically fanning unit outward directions along upper inner boundary.
 
     - From LE (x=0) to maximum thickness (x~0.30): exact airfoil outward normal (90 deg).
@@ -198,16 +319,18 @@ def smooth_normals_upper(x_in: np.ndarray, y_in: np.ndarray, n_af: int) -> tuple
     nx /= nlen
     ny /= nlen
 
-    # Prevent concave inward tilting aft of max thickness (where nx > 0 by <= 0.14):
-    # clamp nx <= 0 smoothly so ray angles decrease monotonically from 180 deg (LE) to 90 deg (mid-chord..wake).
+    # Prevent concave inward tilting aft of max thickness or inside supercritical aft reflex coves:
+    # clamp nx <= 0 and enforce monotonic non-decreasing nx from -1 (LE) to 0 (mid-chord..wake).
     nx = np.minimum(nx, 0.0)
+    nx = np.maximum.accumulate(nx)
     ny = np.sqrt(np.maximum(1.0 - nx * nx, 0.0))
 
-    # Light smoothing around the max-thickness transition (where nx meets 0) for C^1 smoothness
-    for _ in range(4):
+    n_smooth = 10 if sharp_le else 4
+    i_start = 1 if sharp_le else 2
+    for _ in range(n_smooth):
         nx_new = nx.copy()
         ny_new = ny.copy()
-        for i in range(2, n_af):
+        for i in range(i_start, n_af):
             nx_new[i] = 0.25 * nx[i - 1] + 0.5 * nx[i] + 0.25 * nx[i + 1]
             ny_new[i] = 0.25 * ny[i - 1] + 0.5 * ny[i] + 0.25 * ny[i + 1]
             m = math.hypot(nx_new[i], ny_new[i])
@@ -222,44 +345,27 @@ def smooth_normals_upper(x_in: np.ndarray, y_in: np.ndarray, n_af: int) -> tuple
     return nx, ny
 
 
-def generate_cgrid(
-    n_af: int = 96,
-    n_wake: int = 64,
-    n_eta: int = 64,
-    y1: float = 5e-6,
-    r_far: float = 15.0,
-    te_mode: Literal["mod_x4", "tmr_scaled"] = "mod_x4",
-    dist_mode: Literal["vinokur", "cosine", "cosine_blend"] = "vinokur",
-    ds_le: float = 0.0015,
-    ds_te: float = 0.0020,
-) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Generate a mirror-symmetric algebraic C-grid for NACA 0012.
-
-    Returns (X, Y, diagnostics) where X, Y have shape (ni, nj) with:
-        ni = 2 * n_wake + 2 * n_af + 1   (default 321)
-        nj = n_eta + 1                   (default 65)
-    """
-    # 1. Inner boundary on upper half: LE -> TE (n_af cells) + TE -> wake exit (n_wake cells)
-    x_af, y_af = distribute_airfoil_upper(n_af, te_mode, dist_mode, ds_le, ds_te)
-    dx_te_actual = float(x_af[-1] - x_af[-2])
-    wake_len = r_far  # wake exit at x_max = 1.0 + r_far
-    wake_pts, r_wake = geometric_stretch(n_wake, dx_te_actual, wake_len)
-    x_wake = 1.0 + wake_pts
+def _extrude_half_cgrid(
+    x_af: np.ndarray,
+    y_af_pos_oriented: np.ndarray,
+    x_wake: np.ndarray,
+    n_af: int,
+    n_wake: int,
+    n_eta: int,
+    y1: float,
+    r_far: float,
+    d_ref: np.ndarray,
+    sharp_le: bool,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Extrude one half-C-grid (in upper-half orientation y >= 0 outward) from shared wake cut."""
     y_wake = np.zeros_like(x_wake)
-
     x_in = np.concatenate([x_af, x_wake[1:]])
-    y_in = np.concatenate([y_af, y_wake[1:]])
-    n_half = len(x_in)  # n_af + n_wake + 1
+    y_in = np.concatenate([y_af_pos_oriented, y_wake[1:]])
+    n_half = len(x_in)
 
-    # 2. Outer C-boundary on upper half:
-    #    - Semicircle centered at (1, 0) of radius r_far for i = 0..n_af:
-    #        theta in [pi, pi/2], from (1 - r_far, 0) to (1, r_far)
-    #    - Horizontal line y = r_far for i = n_af..n_af+n_wake:
-    #        x from 1.0 to 1.0 + r_far
-    arc_af = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x_af), np.diff(y_af)))])
+    arc_af = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x_af), np.diff(y_af_pos_oriented)))])
     s_af_norm = arc_af / arc_af[-1]
     idx_af = np.linspace(0.0, 1.0, n_af + 1)
-    # Match outer semicircle angles gently to airfoil arc length so rays don't bend steeply
     theta_param = 0.5 * idx_af + 0.5 * s_af_norm
     theta = math.pi - 0.5 * math.pi * theta_param
     theta[0] = math.pi
@@ -273,30 +379,19 @@ def generate_cgrid(
     y_out_af[-1] = r_far
 
     ds_out_te = float(math.hypot(x_out_af[-1] - x_out_af[-2], y_out_af[-1] - y_out_af[-2]))
-    x_out_wake_pts, r_out_wake = geometric_stretch(n_wake, ds_out_te, wake_len)
+    x_out_wake_pts, r_out_wake = geometric_stretch(n_wake, ds_out_te, r_far)
     x_out_wake = 1.0 + x_out_wake_pts
     y_out_wake = np.full_like(x_out_wake, r_far)
 
     x_out = np.concatenate([x_out_af, x_out_wake[1:]])
     y_out = np.concatenate([y_out_af, y_out_wake[1:]])
 
-    # 3. Inner unit directions for boundary-layer orthogonality
-    nx_in, ny_in = smooth_normals_upper(x_in, y_in, n_af)
-
-    # 4. Wall-normal geometric stretching along each i-line with arc-length re-parameterization:
-    #    - Airfoil (i < n_af): trace smooth unit-direction ray from inner normal n_in to chord c,
-    #      then sample at exact geometric arc-length spacing starting from y1 -> stretching ratio
-    #      is strictly ~ r_eta_ref (< 1.245) at every single cell on the airfoil.
-    #    - Wake (i >= n_af): y = d_ref exact, x blended linearly over full height R_far
-    #      (in wake core y <= 0.05, w_w <= 0.0033 -> 89+ deg orthogonal; outer cells > 50 deg).
-    d_ref, r_eta_ref = geometric_stretch(n_eta, y1, r_far)
+    nx_in, ny_in = smooth_normals_upper(x_in, y_in, n_af, sharp_le=sharp_le)
 
     nj = n_eta + 1
     x_up = np.zeros((n_half, nj), dtype=np.float64)
     y_up = np.zeros((n_half, nj), dtype=np.float64)
 
-    # Dense parameter grid for exact arc-length re-parameterization along curved rays
-    # (clustered logarithmically near 0 so y1 ~ 1e-6 is resolved with sub-1e-10 accuracy)
     u_dense = np.concatenate([
         np.geomspace(1e-9, 1e-2, 400, endpoint=False),
         np.linspace(1e-2, 1.0, 600),
@@ -340,28 +435,71 @@ def generate_cgrid(
             x_up[i, 0], y_up[i, 0] = x_in[i], y_in[i]
             x_up[i, -1], y_up[i, -1] = x_out[i], y_out[i]
 
-    # Exact symmetry line at LE (i = 0 of upper half): y = 0 strictly
     y_up[0, :] = 0.0
-    # Exact wake line (j = 0, i >= n_af): y = 0 strictly
     y_up[n_af:, 0] = 0.0
+    return x_up, y_up, r_out_wake
 
-    # 5. Assemble full C-grid by exact mirroring about LE (i_le = n_wake + n_af)
+
+def generate_cgrid(
+    n_af: int = 96,
+    n_wake: int = 64,
+    n_eta: int = 64,
+    y1: float = 5e-6,
+    r_far: float = 15.0,
+    te_mode: Literal["mod_x4", "tmr_scaled"] = "mod_x4",
+    dist_mode: Literal["vinokur", "cosine", "cosine_blend"] = "vinokur",
+    ds_le: float = 0.0015,
+    ds_te: float = 0.0020,
+    airfoil: str = "naca0012",
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Generate an algebraic C-grid for symmetric (NACA 00XX, biconvex) or cambered (RAE 2822) airfoils.
+
+    Returns (X, Y, diagnostics) where X, Y have shape (ni, nj) with:
+        ni = 2 * n_wake + 2 * n_af + 1   (default 321)
+        nj = n_eta + 1                   (default 65)
+    """
+    info = airfoil_info(airfoil)
+    x_af_up, y_af_up = distribute_airfoil_upper(n_af, te_mode, dist_mode, ds_le, ds_te, airfoil=info["name"], side="upper")
+
+    if info["symmetric"]:
+        dx_te_actual = float(x_af_up[-1] - x_af_up[-2])
+    else:
+        x_af_lo, y_af_lo = distribute_airfoil_upper(n_af, te_mode, dist_mode, ds_le, ds_te, airfoil=info["name"], side="lower")
+        dx_te_actual = 0.5 * float((x_af_up[-1] - x_af_up[-2]) + (x_af_lo[-1] - x_af_lo[-2]))
+
+    wake_len = r_far
+    wake_pts, r_wake = geometric_stretch(n_wake, dx_te_actual, wake_len)
+    x_wake = 1.0 + wake_pts
+    d_ref, r_eta_ref = geometric_stretch(n_eta, y1, r_far)
+
+    x_up, y_up, r_out_wake = _extrude_half_cgrid(
+        x_af_up, y_af_up, x_wake, n_af, n_wake, n_eta, y1, r_far, d_ref, sharp_le=info["sharp_le"]
+    )
+
     ni = 2 * (n_af + n_wake) + 1
+    nj = n_eta + 1
     i_le = n_af + n_wake
     X = np.zeros((ni, nj), dtype=np.float64)
     Y = np.zeros((ni, nj), dtype=np.float64)
 
-    # Upper half: i_le .. ni - 1
     X[i_le:, :] = x_up
     Y[i_le:, :] = y_up
 
-    # Lower half: exact mirror image i_le - k <-> i_le + k
-    X[:i_le, :] = x_up[:0:-1, :]
-    Y[:i_le, :] = -y_up[:0:-1, :]
-    # Ensure -0.0 becomes +0.0 on wake/LE lines
+    if info["symmetric"]:
+        X[:i_le, :] = x_up[:0:-1, :]
+        Y[:i_le, :] = -y_up[:0:-1, :]
+    else:
+        x_lo_m, y_lo_m, _ = _extrude_half_cgrid(
+            x_af_lo, -y_af_lo, x_wake, n_af, n_wake, n_eta, y1, r_far, d_ref, sharp_le=info["sharp_le"]
+        )
+        X[:i_le, :] = x_lo_m[:0:-1, :]
+        Y[:i_le, :] = -y_lo_m[:0:-1, :]
+
     Y = np.where(Y == 0.0, 0.0, Y)
 
-    diag = compute_diagnostics(X, Y, n_wake, n_af, n_eta, y1, r_far, te_mode, dist_mode, r_eta_ref, r_wake, r_out_wake)
+    diag = compute_diagnostics(
+        X, Y, n_wake, n_af, n_eta, y1, r_far, te_mode, dist_mode, r_eta_ref, r_wake, r_out_wake, airfoil=info["name"]
+    )
     return X, Y, diag
 
 
@@ -466,6 +604,7 @@ def compute_diagnostics(
     r_eta_ref: float,
     r_wake: float,
     r_out_wake: float,
+    airfoil: str = "naca0012",
 ) -> dict:
     ni, nj = X.shape
     i_le = n_wake + n_af
@@ -522,6 +661,7 @@ def compute_diagnostics(
 
     return {
         "grid_type": "cgrid",
+        "airfoil": airfoil,
         "ni": ni,
         "nj": nj,
         "n_wake": n_wake,
@@ -595,11 +735,12 @@ def write_plot3d_ascii(path: Path, X: np.ndarray, Y: np.ndarray) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate algebraic C-grid for NACA 0012 (Singh 2001).")
+    parser = argparse.ArgumentParser(description="Generate algebraic C-grid for NACA 00XX, biconvex, or RAE 2822.")
     parser.add_argument("--out", type=Path, required=True, help="Output binary grid path (e.g. build/naca0012_321x65.x)")
     parser.add_argument("--diag", type=Path, default=None, help="Optional diagnostics JSON output path")
     parser.add_argument("--plot3d-ascii", type=Path, default=None, help="Optional Plot3D ASCII export path")
     parser.add_argument("--grid-type", choices=["cgrid", "flat_plate"], default="cgrid")
+    parser.add_argument("--airfoil", choices=list(SUPPORTED_AIRFOILS), default="naca0012", help="Airfoil profile (default naca0012)")
     parser.add_argument("--n-af", type=int, default=96, help="Airfoil cells per side (default 96)")
     parser.add_argument("--n-wake", type=int, default=64, help="Wake cells per side (default 64)")
     parser.add_argument("--n-eta", type=int, default=64, help="Normal cells (default 64)")
@@ -622,6 +763,7 @@ def main() -> None:
             dist_mode=args.dist_mode,
             ds_le=args.ds_le,
             ds_te=args.ds_te,
+            airfoil=args.airfoil,
         )
         n_wake_hdr = args.n_wake
     else:

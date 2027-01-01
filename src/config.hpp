@@ -108,6 +108,30 @@ struct Config {
     // Optional alpha continuation list (degrees): if non-empty, runs sequentially restarting from previous
     std::vector<double> alpha_sweep;
 
+    // ---- Hopf extension (Issue #2), not part of the Singh (2001) reproduction. Everything below is off by
+    // default and must stay so (tests/test_extension_isolation.py). C^1 operator smoothing, SFD/JFNK unstable base-flow & Krylov stability
+    std::string mode = "steady";             // "steady", "stability", "dm_multipliers", "eps_audit", "canonical_test"
+    bool smooth_c1 = false;                  // C^1/C^inf smoothing of piecewise-C^0 JST/BL/BC switches (default false)
+    double smooth_bl_temp = 0.004;           // relative Boltzmann temperature for smooth BL peak localization
+    double smooth_c1_width = 1.0;            // dimensionless multiplier scaling all smooth_c1 transition widths (default 1.0)
+    double sfd_chi = 0.0;                    // Encapsulated SFD gain chi (0 = disabled)
+    double sfd_delta = 150.0;                // Encapsulated SFD low-pass filter width Delta
+    int jfnk_iters = 0;                      // Optional Newton-FGMRES polishing iterations after steady/SFD (0 = off)
+    double jfnk_tol = 1e-11;                 // Target ||F(W*)||_L2 tolerance for JFNK polishing
+    std::string lin_bl_mode = "full";        // "full" (perturb mu_t(W)) or "frozen" (hold mu_t fixed at base flow)
+    double fd_eps = 1e-6;                    // Central finite-difference step size for matrix-free J*v and DM*v
+    int krylov_dim = 28;                     // Arnoldi subspace dimension m
+    double resolvent_dt = 0.12;              // Physical time step dt* in linearized BDF2 propagator
+    int resolvent_steps = 8;                 // Physical steps K per Arnoldi vector (tau = K * dt* ~ 0.96)
+    int fgmres_iters = 16;                   // Max FGMRES iterations per shifted linear solve
+    double fgmres_tol = 1e-6;                // Relative residual tolerance for FGMRES linear solves
+    int prec_cycles = 10;                    // Inner multigrid cycles per linearized BDF2 step / preconditioner
+    std::string prop_mode = "trajectory";    // "trajectory": FD of fixed-inner-cycle dual-time BDF2 runs (inexact map);
+                                             // "resolvent": exact-J real shift-invert (s I - J)^{-K}, s = 1/resolvent_dt, FGMRES to fgmres_tol
+    double shift_sigma = 0.0;                // Optional complex shift real part sigma_s
+    double shift_omega = 0.0;                // Optional complex shift imag part omega_s (>0 activates targeted shift-invert)
+    int polish_iters = 0;                    // Optional post-Arnoldi complex shift-invert polishing iterations
+
     // Derived nondimensional freestream quantities (rho_inf=1, |U_inf|=1, T_inf=1)
     double alpha_rad() const { return alpha_deg * (M_PI / 180.0); }
     double u_inf() const { return std::cos(alpha_rad()); }

@@ -1,0 +1,433 @@
+{
+  "coexistence_band_deg": [
+    4.62,
+    4.78
+  ],
+  "hopf_crossing": {
+    "found": 1.0,
+    "branch": "B",
+    "alpha_c_deg": 4.667492886005256,
+    "param_c": 4.667492886005256,
+    "omega_c": 0.6836026257683928,
+    "strouhal_c": 0.10879873700163879,
+    "CL_c": 0.6585469786393352,
+    "dsigma_dalpha_per_deg": 5.091283109730298,
+    "dsigma_dalpha_per_rad": 291.70903449378727,
+    "bracket_low_deg": 4.66,
+    "bracket_high_deg": 4.68,
+    "same_branch_verified": 1
+  },
+  "branch_crossings": {
+    "A": {
+      "found": 0.0,
+      "branch": "",
+      "alpha_c_deg": NaN,
+      "param_c": NaN,
+      "omega_c": NaN,
+      "strouhal_c": NaN,
+      "CL_c": NaN,
+      "dsigma_dalpha_per_deg": NaN,
+      "dsigma_dalpha_per_rad": NaN,
+      "bracket_low_deg": NaN,
+      "bracket_high_deg": NaN
+    },
+    "B": {
+      "found": 1.0,
+      "branch": "B",
+      "alpha_c_deg": 4.667492886005256,
+      "param_c": 4.667492886005256,
+      "omega_c": 0.6836026257683928,
+      "strouhal_c": 0.10879873700163879,
+      "CL_c": 0.6585469786393352,
+      "dsigma_dalpha_per_deg": 5.091283109730298,
+      "dsigma_dalpha_per_rad": 291.70903449378727,
+      "bracket_low_deg": 4.66,
+      "bracket_high_deg": 4.68,
+      "same_branch_verified": 1
+    },
+    "C": {
+      "found": 0.0,
+      "branch": "",
+      "alpha_c_deg": NaN,
+      "param_c": NaN,
+      "omega_c": NaN,
+      "strouhal_c": NaN,
+      "CL_c": NaN,
+      "dsigma_dalpha_per_deg": NaN,
+      "dsigma_dalpha_per_rad": NaN,
+      "bracket_low_deg": NaN,
+      "bracket_high_deg": NaN
+    }
+  },
+  "certificates": [
+    {
+      "branch": "A",
+      "alpha_deg": 4.6,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.668013857648,
+      "base_res_l2_vol": 7.01799202560679e-10,
+      "osc_sigma": -0.0574181771880166,
+      "osc_omega": 0.475075810023354,
+      "osc_prop_sigma": -0.0574181771880166,
+      "osc_prop_omega": 0.475075810023354,
+      "osc_prop_res": 0.0219666118766828,
+      "rq_sigma": -0.053476374862558,
+      "rq_omega": 0.477071641712772,
+      "rq_res_J": 0.0776727523034583,
+      "osc_res_l2": 0.0776727523034583,
+      "rat_osc_sigma": [
+        -42491768,
+        740040351
+      ],
+      "rat_osc_omega": [
+        396922709,
+        835493411
+      ],
+      "rat_osc_prop_res": [
+        11351237,
+        516749559
+      ],
+      "rat_rq_res_J": [
+        74444957,
+        958443660
+      ],
+      "rat_mu_re": [
+        38053939,
+        43339720
+      ],
+      "rat_mu_im": [
+        19213094,
+        51890819
+      ]
+    },
+    {
+      "branch": "A",
+      "alpha_deg": 4.7,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.673263805153413,
+      "base_res_l2_vol": 7.95259810742147e-07,
+      "osc_sigma": -0.0618786385691252,
+      "osc_omega": 0.331243798341174,
+      "osc_prop_sigma": -0.0618786385691252,
+      "osc_prop_omega": 0.331243798341174,
+      "osc_prop_res": 0.0215425544170914,
+      "rq_sigma": -0.060002106811491,
+      "rq_omega": 0.335431822513085,
+      "rq_res_J": 0.0518236769319718,
+      "osc_res_l2": 0.0518236769319718,
+      "rat_osc_sigma": [
+        -22151443,
+        357982068
+      ],
+      "rat_osc_omega": [
+        330907832,
+        998985743
+      ],
+      "rat_osc_prop_res": [
+        20498849,
+        951551455
+      ],
+      "rat_rq_res_J": [
+        14504199,
+        279875915
+      ],
+      "rat_mu_re": [
+        65827845,
+        72113489
+      ],
+      "rat_mu_im": [
+        25784408,
+        98883151
+      ]
+    },
+    {
+      "branch": "B",
+      "alpha_deg": 4.62,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.656824661317318,
+      "base_res_l2_vol": 7.01084928654574e-07,
+      "osc_sigma": 0.00143251853223907,
+      "osc_omega": 0.574070411771559,
+      "osc_prop_sigma": 0.00143251853223907,
+      "osc_prop_omega": 0.574070411771559,
+      "osc_prop_res": 0.00929442206279934,
+      "rq_sigma": 0.00753417817788016,
+      "rq_omega": 0.575110624686651,
+      "rq_res_J": 0.0722351950818528,
+      "osc_res_l2": 0.0722351950818528,
+      "rat_osc_sigma": [
+        299137,
+        208818939
+      ],
+      "rat_osc_omega": [
+        543674213,
+        947051445
+      ],
+      "rat_osc_prop_res": [
+        4748689,
+        510918158
+      ],
+      "rat_rq_res_J": [
+        65274269,
+        903635256
+      ],
+      "rat_mu_re": [
+        33753668,
+        38052251
+      ],
+      "rat_mu_im": [
+        19061553,
+        41053967
+      ]
+    },
+    {
+      "branch": "B",
+      "alpha_deg": 4.66,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.658292625210558,
+      "base_res_l2_vol": 5.36946272406965e-07,
+      "osc_sigma": -0.0381484039616948,
+      "osc_omega": 0.677506222075748,
+      "osc_prop_sigma": -0.0381484039616948,
+      "osc_prop_omega": 0.677506222075748,
+      "osc_prop_res": 0.0134940611080924,
+      "rq_sigma": -0.0301899388683084,
+      "rq_omega": 0.680774993737296,
+      "rq_res_J": 0.0501912611700887,
+      "osc_res_l2": 0.0501912611700887,
+      "rat_osc_sigma": [
+        -34015433,
+        891660711
+      ],
+      "rat_osc_omega": [
+        421948014,
+        622795777
+      ],
+      "rat_osc_prop_res": [
+        4125093,
+        305696926
+      ],
+      "rat_rq_res_J": [
+        40160531,
+        800149868
+      ],
+      "rat_mu_re": [
+        8706841,
+        10672535
+      ],
+      "rat_mu_im": [
+        43740383,
+        83812448
+      ]
+    },
+    {
+      "branch": "B",
+      "alpha_deg": 4.68,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.658971544998204,
+      "base_res_l2_vol": 8.54672647598657e-07,
+      "osc_sigma": 0.063677258232909,
+      "osc_omega": 0.693778733597659,
+      "osc_prop_sigma": 0.063677258232909,
+      "osc_prop_omega": 0.693778733597659,
+      "osc_prop_res": 0.00315983026213249,
+      "rq_sigma": 0.072631744051855,
+      "rq_omega": 0.694558478275572,
+      "rq_res_J": 0.0400712634462049,
+      "osc_res_l2": 0.0400712634462049,
+      "rat_osc_sigma": [
+        11037623,
+        173336970
+      ],
+      "rat_osc_omega": [
+        646621687,
+        932028694
+      ],
+      "rat_osc_prop_res": [
+        68981,
+        21830603
+      ],
+      "rat_rq_res_J": [
+        29769316,
+        742909343
+      ],
+      "rat_mu_re": [
+        1170827,
+        1329254
+      ],
+      "rat_mu_im": [
+        44914586,
+        77361447
+      ]
+    },
+    {
+      "branch": "B",
+      "alpha_deg": 4.7,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.659525351983314,
+      "base_res_l2_vol": 3.49943960224966e-06,
+      "osc_sigma": 0.0937624443719152,
+      "osc_omega": 0.693479733912113,
+      "osc_prop_sigma": 0.0937624443719152,
+      "osc_prop_omega": 0.693479733912113,
+      "osc_prop_res": 0.00207061772725002,
+      "rq_sigma": 0.102822615468572,
+      "rq_omega": 0.693455065732498,
+      "rq_res_J": 0.0951950457371396,
+      "osc_res_l2": 0.0951950457371396,
+      "rat_osc_sigma": [
+        75928009,
+        809791271
+      ],
+      "rat_osc_omega": [
+        659793779,
+        951424745
+      ],
+      "rat_osc_prop_res": [
+        1663587,
+        803425460
+      ],
+      "rat_rq_res_J": [
+        71820048,
+        754451531
+      ],
+      "rat_mu_re": [
+        53066600,
+        58733967
+      ],
+      "rat_mu_im": [
+        50006584,
+        84014569
+      ]
+    },
+    {
+      "branch": "C",
+      "alpha_deg": 4.73,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.647239965820157,
+      "base_res_l2_vol": 3.84384030978201e-06,
+      "osc_sigma": 0.148089573439706,
+      "osc_omega": 0.57253037869824,
+      "osc_prop_sigma": 0.148089573439706,
+      "osc_prop_omega": 0.57253037869824,
+      "osc_prop_res": 0.00125428351388811,
+      "rq_sigma": 0.15435947803344,
+      "rq_omega": 0.571151518575071,
+      "rq_res_J": 0.103048097833671,
+      "osc_res_l2": 0.103048097833671,
+      "rat_osc_sigma": [
+        31171511,
+        210490923
+      ],
+      "rat_osc_omega": [
+        96340892,
+        168272105
+      ],
+      "rat_osc_prop_res": [
+        624377,
+        497795748
+      ],
+      "rat_rq_res_J": [
+        52633051,
+        510761985
+      ],
+      "rat_mu_re": [
+        1185801,
+        1181071
+      ],
+      "rat_mu_im": [
+        39413881,
+        75234925
+      ]
+    },
+    {
+      "branch": "C",
+      "alpha_deg": 4.8,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.64263965989458,
+      "base_res_l2_vol": 3.50073565949786e-06,
+      "osc_sigma": 0.152139932142597,
+      "osc_omega": 0.668696540384114,
+      "osc_prop_sigma": 0.152139932142597,
+      "osc_prop_omega": 0.668696540384114,
+      "osc_prop_res": 0.00110336769206896,
+      "rq_sigma": 0.160742201540283,
+      "rq_omega": 0.666919298832907,
+      "rq_res_J": 0.12724928364136,
+      "osc_res_l2": 0.12724928364136,
+      "rat_osc_sigma": [
+        73877324,
+        485587991
+      ],
+      "rat_osc_omega": [
+        511306751,
+        764631967
+      ],
+      "rat_osc_prop_res": [
+        437111,
+        396160775
+      ],
+      "rat_rq_res_J": [
+        30683032,
+        241125381
+      ],
+      "rat_mu_re": [
+        81443181,
+        84684496
+      ],
+      "rat_mu_im": [
+        26121319,
+        43158630
+      ]
+    },
+    {
+      "branch": "C",
+      "alpha_deg": 4.9,
+      "inner_iteration": "4L-W x40",
+      "krylov_dim": 18,
+      "base_CL": 0.645849996927599,
+      "base_res_l2_vol": 3.43608574309947e-06,
+      "osc_sigma": 0.209857780878341,
+      "osc_omega": 0.499188504603284,
+      "osc_prop_sigma": 0.209857780878341,
+      "osc_prop_omega": 0.499188504603284,
+      "osc_prop_res": 0.000591869673421769,
+      "rq_sigma": 0.214499401431195,
+      "rq_omega": 0.496478647708146,
+      "rq_res_J": 0.039827641448763,
+      "osc_res_l2": 0.039827641448763,
+      "rat_osc_sigma": [
+        16696531,
+        79561172
+      ],
+      "rat_osc_omega": [
+        90253363,
+        180800163
+      ],
+      "rat_osc_prop_res": [
+        406446,
+        686715367
+      ],
+      "rat_rq_res_J": [
+        10964811,
+        275306561
+      ],
+      "rat_mu_re": [
+        16175939,
+        14847956
+      ],
+      "rat_mu_im": [
+        42203508,
+        86905909
+      ]
+    }
+  ]
+}

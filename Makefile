@@ -5,6 +5,7 @@ SHELL := /bin/bash
 JOBS ?= 4
 OMP_THREADS ?= 4
 FIG_DIR ?= figures
+HOPF_FIG_DIR ?= figures/extension-hopf
 CFG ?= experiments/phase2_steady/configs/s1_m0725_a35.cfg
 ARGS ?=
 
@@ -12,9 +13,10 @@ DEFAULT_GRID_NAME := cgrid_321x65_y5.0e-6_R15_mod_x4_vinokur.x
 P2_GRID := build/phase2_grids/$(DEFAULT_GRID_NAME)
 P3_GRID := build/phase3_grids/$(DEFAULT_GRID_NAME)
 
-.PHONY: help build build-cpp build-nal grids verify test figures run-cfg \
-        quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
-        campaign-phase2 campaign-phase3 campaign-phase4 reproduce-all clean
+.PHONY: help build build-cpp build-nal grids verify test figures \
+        run-cfg quick-buffet-m0725 nal-reference steady-baselines buffet-sweeps \
+        campaign-phase2 campaign-phase3 campaign-phase4 reproduce-all \
+        hopf-verify hopf-figures hopf-formal campaign-hopf-stage2 campaign-hopf-audit clean
 
 help:
 	@echo "Singh (2001) Shock-Buffet Reproduction — Single-Command Targets (4-vCPU VM timings):"
@@ -23,8 +25,8 @@ help:
 	@echo "    make build               Build C++20 solver (build/singh_ns) + NAL F77 if gfortran present (~4s)"
 	@echo "    make build-nal           Ensure gfortran & compile verbatim NAL F77 solver (build/nal/nsmg) (~3s)"
 	@echo "    make grids               Generate default 321x65 NACA 0012 C-grids for all .cfg files (~1s)"
-	@echo "    make verify              Build solver & run all 41 pytest verification gates (~80s) [alias: make test]"
-	@echo "    make figures             Regenerate all 18 PNGs from tracked data caches (~20s; override FIG_DIR=...)"
+	@echo "    make verify              Build solver & run the reproduction pytest gates (~80s) [alias: make test]"
+	@echo "    make figures             Regenerate all 18 reproduction PNGs from tracked data caches (~20s; override FIG_DIR=...)"
 	@echo ""
 	@echo "  Quick CFD Runs:"
 	@echo "    make run-cfg CFG=<path> [ARGS='...']  Build + stage grids + run any .cfg (default: S1 M=0.725, a=3.5)"
@@ -38,6 +40,14 @@ help:
 	@echo "    make campaign-phase3     Full Phase 3 118-run mechanism audit + multi-Mach + 56-run operator study"
 	@echo "    make campaign-phase4     Full Phase 4 WP2-WP5 audits (R_far, hysteresis, 641x129, BDF2 URANS, ablation)"
 	@echo "    make reproduce-all       Execute all C++ & NAL F77 campaigns, regenerate 18 figures, and run verify"
+	@echo ""
+	@echo "  Extension: Hopf stability analysis, NOT part of the Singh (2001) reproduction (docs/extension-hopf/):"
+	@echo "    make hopf-verify         Build solver & run the extension pytest gates (includes the Lean build if installed)"
+	@echo "    make hopf-figures        Regenerate the 7 extension PNGs (~10s; override HOPF_FIG_DIR=...)"
+	@echo "    make hopf-formal         Check the Lean 4 proofs in formal/ (lake build)"
+	@echo "    make campaign-hopf-stage2  Re-run M=0.725 Hopf tracking, c7.inp comparison, URANS & multiplicity (multi-hour)"
+	@echo "    make campaign-hopf-audit   Re-run the independent M=0.725 audit (~3h)"
+	@echo ""
 	@echo "    make clean               Remove gitignored build/ directory"
 
 build-cpp:
@@ -70,7 +80,7 @@ $(P3_GRID): $(P2_GRID)
 	cp -f $(P2_GRID:.x=.diag.json) $(P3_GRID:.x=.diag.json)
 
 verify: build-cpp
-	OMP_NUM_THREADS=$(OMP_THREADS) uv run pytest -v
+	OMP_NUM_THREADS=$(OMP_THREADS) uv run pytest -v --ignore=tests/extension_hopf
 
 test: verify
 
@@ -113,6 +123,35 @@ campaign-phase4: build-nal build-cpp
 	OMP_NUM_THREADS=1 uv run python experiments/phase3_buffet/run_wp5_archival_ablation.py --stage all --jobs $(JOBS)
 
 reproduce-all: campaign-phase2 campaign-phase3 campaign-phase4 nal-reference figures verify
+
+# ---------------------------------------------------------------------------
+# Extension (Issue #2): Hopf stability analysis. Not part of the reproduction;
+# no reproduction target above depends on anything below.
+# ---------------------------------------------------------------------------
+hopf-verify: build-cpp
+	OMP_NUM_THREADS=$(OMP_THREADS) uv run pytest -v tests/extension_hopf
+
+hopf-figures:
+	uv run python figures/extension-hopf/plot_hopf_extension.py --fig-dir $(HOPF_FIG_DIR)
+	uv run python figures/extension-hopf/plot_hopf_audit.py --fig-dir $(HOPF_FIG_DIR)
+	uv run python figures/extension-hopf/plot_m0725_multiplicity.py --fig-dir $(HOPF_FIG_DIR)
+
+# `lake exe cache get` fetches prebuilt Mathlib oleans first; without it a clean checkout compiles all of
+# Mathlib from source (hours).  Issue #2 Stage 2.5 requires the cache.
+hopf-formal:
+	cd formal && "$${HOME}/.elan/bin/lake" exe cache get && "$${HOME}/.elan/bin/lake" build
+
+campaign-hopf-stage2: build-cpp
+	uv run python experiments/hopf_extension/run_stage2_hopf_naca0012.py --stage all
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task smooth_abc_seeds
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task smooth_sweeps
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task smooth_stability
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task fine641_branches
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task fine641_stability
+	uv run python experiments/hopf_extension/run_m0725_multiplicity_study.py --task assemble
+
+campaign-hopf-audit: build-cpp
+	uv run python experiments/hopf_extension/run_audit_m0725_branches.py --stage all
 
 clean:
 	rm -rf build

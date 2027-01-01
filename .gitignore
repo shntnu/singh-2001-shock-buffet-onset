@@ -26,3 +26,6 @@ __pycache__/
 # OS / editor
 .DS_Store
 *.swp
+
+# Lean 4 Lake package/olean cache
+formal/.lake/

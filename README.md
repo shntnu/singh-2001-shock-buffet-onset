@@ -31,7 +31,7 @@ Requires `cmake`, a C++20 compiler (`g++` with OpenMP), [`uv`](https://docs.astr
 Every workflow runs via a **single `make` command** (run `make help` for all options):
 
 ```bash
-# 1. Build solver(s) & run all 41 automated pytest verification gates (~80s on 4 vCPUs)
+# 1. Build solver(s) & run all 43 reproduction pytest gates (~80s on 4 vCPUs)
 make verify
 
 # 2. Regenerate all 18 PNG figures from tracked data caches (clean-checkout safe, ~20s)
@@ -86,15 +86,19 @@ paper/supplement/nal-code/build.sh && OMP_NUM_THREADS=1 uv run python experiment
 
 ---
 
-## Follow-On Research Extension ([Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2))
+## Extension: Hopf Stability Analysis ([Issue #2](https://github.com/shntnu/singh-2001-shock-buffet-onset/issues/2), closed)
 
-**Status: completed and closed 2027-01-01; deliberately not merged into `main`.** The work is preserved on the [`research/hopf-bifurcation`](https://github.com/shntnu/singh-2001-shock-buffet-onset/tree/research/hopf-bifurcation) branch (final commit [`f4f695b`](https://github.com/shntnu/singh-2001-shock-buffet-onset/commit/f4f695bbc5f9d15a3fd64481416c82fa517e872a)); do not delete that branch. Start with the [final report](https://github.com/shntnu/singh-2001-shock-buffet-onset/blob/f4f695bbc5f9d15a3fd64481416c82fa517e872a/docs/stage2-3-hopf-bifurcation-report.md).
+**Everything above this section is the Singh (2001) reproduction. This section is follow-on research that is not in the paper.** It lives in its own folders, and its solver options are off by default, so it does not change any reproduction result. Start at [`docs/extension-hopf/`](docs/extension-hopf/README.md).
 
 - **Result (partial positive):** at $M_\infty = 0.725$ a physical oscillatory linear instability is verified, with eigenvalues matching time-domain growth at $4.68^\circ$ and $4.80^\circ$ on $321\times 65$. Multiple steady branches coexist near onset, so this discretisation does not define a single grid-independent $\alpha_c$.
 - **Not delivered:** multi-Mach and multi-airfoil Hopf mapping was retired; its first-pass results are unconverged and should not be cited.
-- **Caveat for `main`:** the `WP4.2` BDF2 URANS runs used under-converged inner iterations, so their oscillation amplitudes and zero-hysteresis conclusion need re-checking (see the report, §3.2). The `main` results and documents have not been revised.
+- **Caveat for the reproduction:** the `WP4.2` BDF2 URANS runs used under-converged inner iterations, so their oscillation amplitudes and zero-hysteresis conclusion need re-checking (see the [report](docs/extension-hopf/stage2-3-hopf-bifurcation-report.md), §3.2). The reproduction results and documents have not been revised.
 
-Note that `main` already provides BDF2 point-implicit physical dual-time URANS (`--dual_time_dt` with `SGHBDF02` restarts, `WP4.2`), upward/downward zero-hysteresis continuation (`WP2.2`), $641\times 129$ fine-grid baselines (`WP4.1`), modular spatial residual / Baldwin–Lomax $\mu_t$-freeze controls (`src/`), and both our algebraic C-grids and Singh's archived `c7.inp`.
+```bash
+make hopf-verify          # Extension tests (the eigenvalue modes need LAPACK; the reproduction does not)
+make hopf-figures         # Regenerate the 7 extension figures
+make hopf-formal          # Check the Lean 4 proofs (needs elan)
+```
 
 ---
 
@@ -113,13 +117,18 @@ Note that `main` already provides BDF2 point-implicit physical dual-time URANS (
 │   ├── solver-spec.md          # Mathematical & numerical solver specification
 │   ├── phase1-verification.md  # Grid & solver fundamental verification report
 │   ├── phase2-validation.md    # Steady validation, cross-checks & OFAT / R_far report
-│   └── phase3-buffet-reproduction.md # Mechanism resolution, Figs. 1-8, WP2-WP5 & URANS report
+│   ├── phase3-buffet-reproduction.md # Mechanism resolution, Figs. 1-8, WP2-WP5 & URANS report
+│   └── extension-hopf/         # [EXTENSION] Hopf report, independent audit & design record
 ├── grids/                      # 321x65 & 641x129 algebraic C-grid generator & inspection tools
 ├── src/                        # From-scratch C++20 2D compressible RANS/URANS + BL + FAS MG solver
 ├── experiments/
 │   ├── nal_reference/          # Original NAL Fortran 77 reference runner & compact CSVs (13 cases)
 │   ├── phase2_steady/          # Steady validation, OFAT & compact R_far bound CSVs
-│   └── phase3_buffet/          # Phase 3 & WP2-WP5 runners, .cfg files, plot caches & summary CSVs
+│   ├── phase3_buffet/          # Phase 3 & WP2-WP5 runners, .cfg files, plot caches & summary CSVs
+│   └── hopf_extension/         # [EXTENSION] Hopf runners & compact CSV/JSON/NPZ data
 ├── figures/                    # Plotting scripts & 18 verified PNG figures (Figs. 1-8 + synthesis & archival plots)
-└── tests/                      # 41 automated pytest verification tests (Phases 1-4 + archival supplement)
+│   └── extension-hopf/         # [EXTENSION] Hopf plotting scripts & 7 PNG figures
+├── formal/                     # [EXTENSION] Lean 4 proofs
+└── tests/                      # 43 reproduction tests (Phases 1-4, archival supplement & extension-isolation guard)
+    └── extension_hopf/         # [EXTENSION] 15 Hopf tests
 ```

@@ -1,0 +1,7 @@
+{
+  "stuart_landau_limit_cycle_r_err": 1.28057983661556e-08,
+  "sfd_unstable_equilibrium_res_l2": 4.71842087448357e-29,
+  "hopf_eigenvalue_err": 1.03077379955442e-12,
+  "non_d_stable_physical_max_re": -0.5,
+  "non_d_stable_rk5_abs_mu": 1.05102110621787
+}

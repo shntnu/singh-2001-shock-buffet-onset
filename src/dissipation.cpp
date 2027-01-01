@@ -5,11 +5,30 @@
 
 namespace singh {
 
+namespace {
+
+inline double sabs_zero(double x, double delta) {
+    return std::sqrt(x * x + delta * delta) - delta;
+}
+
+inline double smax_tie(double a, double b, double tau) {
+    const double d = a - b;
+    return 0.5 * (a + b + std::sqrt(d * d + tau * tau) - tau);
+}
+
+inline double spos_floor(double x, double tau) {
+    return 0.5 * (x + std::sqrt(x * x + tau * tau));
+}
+
+} // namespace
+
 void compute_spectral_radii(const Grid& g, const Config& cfg, LevelState& st) {
     const int ni = g.ni;
     const int nj = g.nj;
     const double gamma = cfg.gamma;
     const double sigma = cfg.sigma;
+    const bool sc1 = cfg.smooth_c1;
+    const double sw = cfg.smooth_c1_width;
 
     #pragma omp parallel for schedule(static)
     for (int j = 0; j < nj; ++j) {
@@ -20,10 +39,15 @@ void compute_spectral_radii(const Grid& g, const Config& cfg, LevelState& st) {
             const double v = st.W(2, i, j) * inv_r;
             const double a = std::sqrt(std::max(gamma * st.p(i, j) * inv_r, 1e-30));
 
-            const double lxi = std::abs(u * g.s_avg_xi_x(i, j) + v * g.s_avg_xi_y(i, j))
-                             + a * g.s_avg_xi_mag(i, j);
-            const double leta = std::abs(u * g.s_avg_eta_x(i, j) + v * g.s_avg_eta_y(i, j))
-                              + a * g.s_avg_eta_mag(i, j);
+            const double u_xi = u * g.s_avg_xi_x(i, j) + v * g.s_avg_xi_y(i, j);
+            const double u_eta = u * g.s_avg_eta_x(i, j) + v * g.s_avg_eta_y(i, j);
+            const double c_xi = a * g.s_avg_xi_mag(i, j);
+            const double c_eta = a * g.s_avg_eta_mag(i, j);
+
+            const double d_xi = (sw == 1.0) ? (1.0e-4 * c_xi + 1.0e-14) : (1.0e-4 * sw * c_xi + 1.0e-14);
+            const double d_eta = (sw == 1.0) ? (1.0e-4 * c_eta + 1.0e-14) : (1.0e-4 * sw * c_eta + 1.0e-14);
+            const double lxi = (sc1 ? sabs_zero(u_xi, d_xi) : std::abs(u_xi)) + c_xi;
+            const double leta = (sc1 ? sabs_zero(u_eta, d_eta) : std::abs(u_eta)) + c_eta;
 
             st.lam_xi(i, j) = std::max(lxi, 1e-30);
             st.lam_eta(i, j) = std::max(leta, 1e-30);
@@ -59,10 +83,13 @@ void compute_spectral_radii(const Grid& g, const Config& cfg, LevelState& st) {
     }
 }
 
-void compute_pressure_switches(const Grid& g, const Config&, LevelState& st) {
+void compute_pressure_switches(const Grid& g, const Config& cfg, LevelState& st) {
     const int ni = g.ni;
     const int nj = g.nj;
     constexpr double eps_p = 1e-12;
+    const bool sc1 = cfg.smooth_c1;
+    const double sw = cfg.smooth_c1_width;
+    const double dp_smooth = (sw == 1.0) ? (1.0e-5 * cfg.p_inf()) : (1.0e-5 * sw * cfg.p_inf());
 
     #pragma omp parallel for schedule(static)
     for (int j = 0; j < nj; ++j) {
@@ -70,12 +97,16 @@ void compute_pressure_switches(const Grid& g, const Config&, LevelState& st) {
             const double pc = st.p(i, j);
             const double pl = st.p(i - 1, j);
             const double pr = st.p(i + 1, j);
-            st.nu_xi(i, j) = std::abs(pr - 2.0 * pc + pl)
+            const double d2_xi = pr - 2.0 * pc + pl;
+            const double num_xi = sc1 ? sabs_zero(d2_xi, dp_smooth) : std::abs(d2_xi);
+            st.nu_xi(i, j) = num_xi
                            / (std::abs(pr) + 2.0 * std::abs(pc) + std::abs(pl) + eps_p);
 
             const double pb = st.p(i, j - 1);
             const double pt = st.p(i, j + 1);
-            st.nu_eta(i, j) = std::abs(pt - 2.0 * pc + pb)
+            const double d2_eta = pt - 2.0 * pc + pb;
+            const double num_eta = sc1 ? sabs_zero(d2_eta, dp_smooth) : std::abs(d2_eta);
+            st.nu_eta(i, j) = num_eta
                             / (std::abs(pt) + 2.0 * std::abs(pc) + std::abs(pb) + eps_p);
         }
     }
@@ -109,8 +140,12 @@ void compute_dissipation(const Grid& g, const Config& cfg, LevelState& st,
     const bool use_4pt = (cfg.jst_sensor == "4pt");
     const bool use_cell_4th = (cfg.jst_4th == "cell");
     const bool use_wall_B3 = (cfg.jst_wall == "B3");
+    const bool sc1 = cfg.smooth_c1;
+    const double sw = cfg.smooth_c1_width;
     const double k2 = cfg.k2;
     const double k4 = cfg.k4;
+    const double tau_nu = (sw == 1.0) ? 1.0e-4 : (1.0e-4 * sw);
+    const double tau_e4 = ((sw == 1.0) ? 1.0e-4 : (1.0e-4 * sw)) * std::max(k4, 1.0e-6);
 
     auto wtilde = [&](int k, int i, int j) -> double {
         if (k == 3 && use_rhoH) return st.W(3, i, j) + st.p(i, j);
@@ -171,21 +206,32 @@ void compute_dissipation(const Grid& g, const Config& cfg, LevelState& st,
         // Use small stack/thread-local arrays per j-row (avoid allocations)
         for (int i = 0; i <= ni; ++i) {
             double nu_face;
-            if (use_4pt) {
-                nu_face = std::max({st.nu_xi(i - 2, j), st.nu_xi(i - 1, j),
-                                    st.nu_xi(i, j),     st.nu_xi(i + 1, j)});
+            if (!sc1) {
+                if (use_4pt) {
+                    nu_face = std::max({st.nu_xi(i - 2, j), st.nu_xi(i - 1, j),
+                                        st.nu_xi(i, j),     st.nu_xi(i + 1, j)});
+                } else {
+                    nu_face = std::max(st.nu_xi(i - 1, j), st.nu_xi(i, j));
+                }
             } else {
-                nu_face = std::max(st.nu_xi(i - 1, j), st.nu_xi(i, j));
+                if (use_4pt) {
+                    nu_face = smax_tie(smax_tie(st.nu_xi(i - 2, j), st.nu_xi(i - 1, j), tau_nu),
+                                       smax_tie(st.nu_xi(i, j),     st.nu_xi(i + 1, j), tau_nu), tau_nu);
+                } else {
+                    nu_face = smax_tie(st.nu_xi(i - 1, j), st.nu_xi(i, j), tau_nu);
+                }
             }
             const double eps2 = k2 * nu_face;
-            const double eps4 = std::max(0.0, k4 - eps2);
+            const double eps4 = sc1 ? spos_floor(k4 - eps2, tau_e4) : std::max(0.0, k4 - eps2);
             const double Lam_f = 0.5 * (st.Lam_xi(i - 1, j) + st.Lam_xi(i, j));
 
             // For cell-centered Eq. (15) 4th-diff option:
             double c4_L = 0.0, c4_R = 0.0;
             if (use_cell_4th) {
-                double e4_L = std::max(0.0, k4 - k2 * st.nu_xi(i - 1, j));
-                double e4_R = std::max(0.0, k4 - k2 * st.nu_xi(i, j));
+                double e4_L = sc1 ? spos_floor(k4 - k2 * st.nu_xi(i - 1, j), tau_e4)
+                                  : std::max(0.0, k4 - k2 * st.nu_xi(i - 1, j));
+                double e4_R = sc1 ? spos_floor(k4 - k2 * st.nu_xi(i, j), tau_e4)
+                                  : std::max(0.0, k4 - k2 * st.nu_xi(i, j));
                 c4_L = st.Lam_xi(i - 1, j) * e4_L;
                 c4_R = st.Lam_xi(i, j) * e4_R;
             }
@@ -226,20 +272,31 @@ void compute_dissipation(const Grid& g, const Config& cfg, LevelState& st,
             }
 
             double nu_face;
-            if (use_4pt) {
-                nu_face = std::max({st.nu_eta(i, j - 2), st.nu_eta(i, j - 1),
-                                    st.nu_eta(i, j),     st.nu_eta(i, j + 1)});
+            if (!sc1) {
+                if (use_4pt) {
+                    nu_face = std::max({st.nu_eta(i, j - 2), st.nu_eta(i, j - 1),
+                                        st.nu_eta(i, j),     st.nu_eta(i, j + 1)});
+                } else {
+                    nu_face = std::max(st.nu_eta(i, j - 1), st.nu_eta(i, j));
+                }
             } else {
-                nu_face = std::max(st.nu_eta(i, j - 1), st.nu_eta(i, j));
+                if (use_4pt) {
+                    nu_face = smax_tie(smax_tie(st.nu_eta(i, j - 2), st.nu_eta(i, j - 1), tau_nu),
+                                       smax_tie(st.nu_eta(i, j),     st.nu_eta(i, j + 1), tau_nu), tau_nu);
+                } else {
+                    nu_face = smax_tie(st.nu_eta(i, j - 1), st.nu_eta(i, j), tau_nu);
+                }
             }
             const double eps2 = k2 * nu_face;
-            const double eps4 = std::max(0.0, k4 - eps2);
+            const double eps4 = sc1 ? spos_floor(k4 - eps2, tau_e4) : std::max(0.0, k4 - eps2);
             const double Lam_f = 0.5 * (st.Lam_eta(i, j - 1) + st.Lam_eta(i, j));
 
             double c4_B = 0.0, c4_T = 0.0;
             if (use_cell_4th) {
-                double e4_B = std::max(0.0, k4 - k2 * st.nu_eta(i, j - 1));
-                double e4_T = std::max(0.0, k4 - k2 * st.nu_eta(i, j));
+                double e4_B = sc1 ? spos_floor(k4 - k2 * st.nu_eta(i, j - 1), tau_e4)
+                                  : std::max(0.0, k4 - k2 * st.nu_eta(i, j - 1));
+                double e4_T = sc1 ? spos_floor(k4 - k2 * st.nu_eta(i, j), tau_e4)
+                                  : std::max(0.0, k4 - k2 * st.nu_eta(i, j));
                 c4_B = st.Lam_eta(i, j - 1) * e4_B;
                 c4_T = st.Lam_eta(i, j) * e4_T;
             }
