@@ -574,16 +574,16 @@ def plot_fig6(ts: dict[str, np.ndarray], sw: dict[tuple[str, float], dict[str, s
     dcl35 = float(r35.get("dCL_Q4_ptp", 0.0989))
     p630_35 = float(r35.get("p630_mean_Q4", np.mean(c35[-60:, 3])))
 
-    # (a) Fig. 6a: CL onset (both Singh 2.9 deg and exact onset 3.1 deg 2L-V / 3.0 deg 1L-SG)
+    # (a) Fig. 6a: CL onset (Singh 2.9 deg and 1L-SG 3.0 deg pre-onset vs exact onset 3.1 deg)
     ax = axes[0, 0]
     ax.plot(c29[c29[:, 0] <= 1500, 0], c29[c29[:, 0] <= 1500, 1], "--", color="#1f77b4", lw=1.4, label=rf"$\alpha = 2.9^\circ$ (2L-V pre-onset, $\Delta C_L = {dcl29:.4f}$)")
     ax.plot(c31[c31[:, 0] <= 1500, 0], c31[c31[:, 0] <= 1500, 1], "-", color="#d62728", lw=1.6, label=rf"$\alpha = 3.1^\circ$ Exact Onset (2L-V, $\Delta C_L = {dcl31:.4f}$)")
-    ax.plot(c30_sg[c30_sg[:, 0] <= 1500, 0], c30_sg[c30_sg[:, 0] <= 1500, 1], "-.", color="#2ca02c", lw=1.2, label=r"$\alpha = 3.0^\circ$ Exact Onset (1L-SG)")
+    ax.plot(c30_sg[c30_sg[:, 0] <= 1500, 0], c30_sg[c30_sg[:, 0] <= 1500, 1], "-.", color="#2ca02c", lw=1.2, label=r"$\alpha = 3.0^\circ$ (1L-SG pre-onset, damped)")
     ax.axhline(0.488, color="k", ls=":", lw=1.2, label=r"Singh Fig. 6a ($2.9^\circ$: $0.488 \pm 0.0012$)")
     ax.set_xlim(0, 1550)
     ax.set_xlabel("Work Units (WU)")
     ax.set_ylabel(r"Lift Coefficient $C_L$")
-    ax.set_title(r"(a) Fig. 6a: Buffet-Onset Lift History ($M_\infty = 0.775, \alpha = 2.9^\circ$ vs Onset $3.0^\circ\text{--}3.1^\circ$)")
+    ax.set_title(r"(a) Fig. 6a: Buffet-Onset Lift History ($M_\infty = 0.775, \alpha = 2.9^\circ$ vs Exact Onset $3.1^\circ$)")
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7.6, loc="lower right")
 
@@ -939,9 +939,22 @@ def plot_operator_and_mechanism_audit() -> None:
 
     # Panel (c): Pseudo-time Period Scaling vs CFL
     ax = axes[1, 0]
+
+    def _period_for(rows_src: list[dict[str, str]], series_name: str, alpha_target: float) -> float:
+        row = next(
+            r for r in rows_src
+            if r["series"] == series_name and abs(float(r["alpha_deg"]) - alpha_target) < 1e-6
+        )
+        return float(row["period_wu"])
+
     cfls = [3.5, 5.0, 6.5]
-    per_48 = [960.0, 840.0, 600.0]
-    per_54 = [960.0, 600.0, 466.67]
+    cfl_sources = [
+        (op_rows, "OP_2LV_cfl3.5_consistent"),
+        (mach_rows, "M0725_2LV_cwk025"),
+        (op_rows, "OP_2LV_cfl6.5_consistent"),
+    ]
+    per_48 = [_period_for(src, sname, 4.8) for src, sname in cfl_sources]
+    per_54 = [_period_for(src, sname, 5.4) for src, sname in cfl_sources]
     ax.plot(cfls, per_48, "o-", color="#1f77b4", lw=1.8, ms=7.0, label=r"2L-V Period at $\alpha = 4.8^\circ$ (WU)")
     ax.plot(cfls, per_54, "s-", color="#d62728", lw=1.8, ms=7.0, label=r"2L-V Period at $\alpha = 5.4^\circ$ (WU)")
     cfl_grid = np.linspace(3.2, 6.8, 100)

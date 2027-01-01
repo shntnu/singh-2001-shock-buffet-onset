@@ -29,3 +29,6 @@ __pycache__/
 
 # Lean 4 Lake package/olean cache
 formal/.lake/
+
+# Agent teamwork workspace metadata (keep .agents/environment.json tracked)
+.agents/teamwork/

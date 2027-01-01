@@ -238,7 +238,7 @@ def main() -> None:
             ax.plot(wu_c, (cl - cl_ref) * 1e4, label=f"α={a:.1f}° (mean={cl_ref:.4f})", linewidth=1.1, color=col)
     ax.set_ylim(-5.0, 5.0)
     ax.set_xlabel("Jameson Work Units (WU)")
-    ax.set_ylabel("(C_L - C_{L,mean}) × 10⁴")
+    ax.set_ylabel(r"$(C_L - \overline{C_L}) \times 10^4$")
     ax.set_title("(c) C_wk = 1.0 (4L-W): Magnified Fluctuations (≤ 10⁻⁴, Damped)")
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=8)

@@ -206,7 +206,7 @@ def test_multi_mach_buffet_onset_boundary_and_steady_probes() -> None:
     p748_err = abs(float(m800_14["p748_mean_Q4"]) - 1.100) / 1.100
     assert p748_err <= 0.02, f"M=0.800 alpha=1.4 p*(0.748) error {p748_err*100:.2f}% > 2%"
 
-    # Critical lift invariance between 2L-V and 1L-SG at M = 0.775 (both bifurcate at 3.0 deg!)
+    # Critical lift invariance between 2L-V and 1L-SG at M = 0.775 (both bifurcate at 3.1 deg)
     b775_2lv = next(r for r in b_rows if r["series"] == "M0775_2LV_cwk025")
     b775_1lsg = next(r for r in b_rows if r["series"] == "M0775_1LSG_cwk025")
     assert abs(float(b775_2lv["CL_critical_pre"]) - float(b775_1lsg["CL_critical_pre"])) < 0.004

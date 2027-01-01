@@ -31,4 +31,4 @@ The extension also adds options to `src/` (`config`, `boundary`, `dissipation`, 
 
 ## Caveat for the reproduction
 
-The reproduction's `WP4.2` time-accurate runs used under-converged inner iterations, so their oscillation amplitudes and zero-hysteresis conclusion need re-checking (report §3.2). Those results have not been revised.
+The reproduction's fixed-$\alpha$ `WP4.2` BDF2 URANS runs used `22–30` `2L-V` inner iterations per physical step (`median_inner_log10_drop = -0.024..-0.274`), so their inner-converged oscillation amplitudes remain unrevised, while `WP2.2`'s zero-hysteresis check used `0.1°` pseudo-time continuation steps on the `C⁰` operator (coarser than the sub-`0.1°` `4.62°–4.78°` steady-branch coexistence interval found on `321×65`; see [report](stage2-3-hopf-bifurcation-report.md) §§3.1–3.2). Those reproduction results have not been revised.

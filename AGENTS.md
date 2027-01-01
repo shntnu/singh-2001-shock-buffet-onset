@@ -18,7 +18,7 @@ The core goal of this repository is to **faithfully reproduce J. P. Singh (2001)
    - List active work dynamically: `gh issue list -R shntnu/singh-2001-shock-buffet-onset --state open` (and `gh pr list -R shntnu/singh-2001-shock-buffet-onset --state open`).
    - Long issue threads exceed ~8 KB stdout buffers and **truncate from the top** (cutting off line-1 headers). Always dump an issue `<N>` to `build/` first and read from line 1 with your file viewer:
      ```bash
-     mkdir -p build && gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset --comments > build/issue_<N>.md
+     mkdir -p build && { gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset; echo ""; gh issue view <N> -R shntnu/singh-2001-shock-buffet-onset --comments; } > build/issue_<N>.md
      ```
 3. **Multi-session GitHub comment protocol (all sessions share `@shntnu`):**
    - Start **every** issue/PR comment with this exact 5-line blockquote banner (mint `<PREFIX>-<8CHAR_ID>` once per session—e.g. `AGY-`, `CLAUDE-`, `CODEX-`, `HUMAN-` + first 8 chars of session UUID—and keep it for the session's lifetime):

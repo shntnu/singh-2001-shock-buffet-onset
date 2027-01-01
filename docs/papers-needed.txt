@@ -27,7 +27,7 @@ SECTION 1: RETRIEVED & VERIFIED PRIMARY REFERENCES (DOIs, NASA Reports & NAL Arc
   -> Baldwin-Lomax tau_max and C_wk = 0.25 -> 1.0 shock-stabilization mechanism verified.
 - Thomas, J. L. & Salas, M. D. (1986), AIAA J. 24(7), 1074-1080 (DOI: 10.2514/3.9394)
   -> Point-vortex far-field circulation correction (Eqs. 16a-c) and 1/R_far lift loss verified.
-- Edwards, J. W. (1993), AIAA-93-0777 (DOI: 10.2514/6.1993-777) [Ref. 10 in Singh 2001]
+- Edwards, J. W. (1993), AIAA-93-0777 (DOI: 10.2514/6.1993-777) [Ref. 3 in Singh 2001]
   -> Table 1 buffet-onset curve for Fig. 8 verified.
 - Singh, J. P. (1995), Sadhana 20(6), 887-914 (pp. 887-905 open access) [Ref. 11 in Singh 2001]
 - Singh, J. P. (1999), Sadhana 24(1), 121-146 (full PDF open access) [Ref. 13 in Singh 2001]

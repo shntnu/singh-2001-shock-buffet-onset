@@ -17,7 +17,40 @@ SOLVER = REPO_ROOT / "build" / "singh_ns"
 
 # Explicit "extension off" settings; these must equal the solver defaults.
 EXTENSION_OFF = ["--mode", "steady", "--smooth_c1", "false", "--sfd_chi", "0", "--jfnk_iters", "0"]
-EXTENSION_KEYS = ("smooth_c1", "smooth_bl_temp", "sfd_chi", "sfd_delta", "jfnk_iters", "jfnk_tol", "lin_bl_mode", "krylov_dim")
+EXTENSION_KEYS = (
+    "smooth_c1",
+    "smooth_c1_width",
+    "smooth_bl_temp",
+    "sfd_chi",
+    "sfd_delta",
+    "jfnk_iters",
+    "jfnk_tol",
+    "lin_bl_mode",
+    "fd_eps",
+    "krylov_dim",
+    "resolvent_dt",
+    "resolvent_steps",
+    "fgmres_iters",
+    "fgmres_tol",
+    "prec_cycles",
+    "prop_mode",
+    "shift_sigma",
+    "shift_omega",
+    "polish_iters",
+)
+EXTENSION_AIRFOILS = (
+    "naca0009",
+    "naca0010",
+    "naca0015",
+    "biconvex14",
+    "biconvex18",
+    "rae2822",
+)
+EXTENSION_MODES = (
+    "dm_multipliers",
+    "eps_audit",
+    "canonical_test",
+)
 
 
 def _run(out: Path, grid: Path, extra: list[str]) -> dict[str, bytes]:
@@ -50,10 +83,22 @@ def test_reproduction_files_do_not_use_the_extension() -> None:
              for p in (REPO_ROOT / "experiments" / d).rglob("*") if p.suffix in (".py", ".cfg")]
     files += (REPO_ROOT / "figures").glob("*.py")
     assert len(files) > 10
-    pattern = re.compile(r"hopf_extension|extension-hopf|\b(" + "|".join(EXTENSION_KEYS) + r")\b")
+    pattern = re.compile(
+        r"hopf_extension|extension-hopf|extension_hopf|SinghHopfFormal"
+        r"|--mode(?:[=\s]+|[\"']\s*,\s*[\"'])[\"']?stability\b"
+        r"|(?:^\s*mode\s*=\s*|[\"']mode[\"']\s*:\s*)[\"']?stability\b"
+        r"|\b("
+        + "|".join((*EXTENSION_KEYS, *EXTENSION_AIRFOILS, *EXTENSION_MODES))
+        + r")\b",
+        flags=re.MULTILINE,
+    )
     for path in files:
         hit = pattern.search(path.read_text())
         assert hit is None, f"{path.relative_to(REPO_ROOT)} uses the extension: {hit.group(0)}"
+    for leak in ("extension_hopf", "SinghHopfFormal", "--mode stability", 'mode = "stability"', "dm_multipliers"):
+        assert pattern.search(leak) is not None, f"isolation regex missed: {leak}"
+    for safe in ('open(p, mode="r")', "# coarse-level stability", "--mode steady"):
+        assert pattern.search(safe) is None, f"isolation regex false positive: {safe}"
 
     makefile = (REPO_ROOT / "Makefile").read_text()
     for target in ("figures", "reproduce-all"):

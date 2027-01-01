@@ -139,7 +139,11 @@ hopf-figures:
 # `lake exe cache get` fetches prebuilt Mathlib oleans first; without it a clean checkout compiles all of
 # Mathlib from source (hours).  Issue #2 Stage 2.5 requires the cache.
 hopf-formal:
-	cd formal && "$${HOME}/.elan/bin/lake" exe cache get && "$${HOME}/.elan/bin/lake" build
+	@lake="$$(command -v lake || true)"; \
+	if [ -z "$$lake" ] && [ -x "$${HOME}/.elan/bin/lake" ]; then lake="$${HOME}/.elan/bin/lake"; fi; \
+	if [ -z "$$lake" ]; then echo "ERROR: Lean 4 'lake' not found on PATH or ~/.elan/bin/lake; install elan to run make hopf-formal" >&2; exit 1; fi; \
+	case "$$lake" in /*) ;; */*) lake="$$(cd "$${lake%/*}" && pwd)/$${lake##*/}" ;; esac; \
+	cd formal && "$$lake" exe cache get && "$$lake" build
 
 campaign-hopf-stage2: build-cpp
 	uv run python experiments/hopf_extension/run_stage2_hopf_naca0012.py --stage all
