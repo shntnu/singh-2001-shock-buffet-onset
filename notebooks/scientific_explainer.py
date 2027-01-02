@@ -298,6 +298,7 @@ def _():
             "hopf_641_mult": read_csv_rows(hopf / "m0725_641x129_multiplicity.csv"),
             "hopf_641_stab": read_csv_rows(hopf / "m0725_641x129_stability.csv"),
             "hopf_c7_dm": read_csv_rows(hopf / "two_regime_c7_hopf_vs_dm.csv"),
+            "hopf_nal_schedule": read_csv_rows(hopf / "nal_schedule" / "summary.csv"),
             "hopf_eq_urans": read_csv_rows(hopf / "eq_seeded_urans_m0725.csv"),
             "hopf_eq_urans_ts": read_csv_rows(hopf / "eq_seeded_urans_timeseries_m0725.csv"),
             "hopf_eig_surf": read_csv_rows(hopf / "naca0012_m0725_eigenmode_surface_critical.csv"),
@@ -2313,6 +2314,62 @@ def _(
         }
         return fig_to_mo(fig), info
 
+    def render_nal_schedule_sensitivity(data: dict):
+        """Issue #5: unmodified cod1.f, input-deck-only multigrid schedule changes (summary.csv)."""
+        rows = data["csv"]["hopf_nal_schedule"]
+        series = (  # (label, ntdown, levels, iterations or None = longest, colour, marker)
+            ("3L 32/16/4 ×400 (archived)", "32/16/4", 3, 400, "#d62728", "o"),
+            ("3L 8/8/4 ×400", "8/8/4", 3, 400, "#ff7f0e", "s"),
+            ("2L 16/4 ×400", "16/4", 2, 400, "#9467bd", "^"),
+            ("3L 1/1/4 (longest run)", "1/1/4", 3, None, "#1f77b4", "v"),
+            ("single grid, restart (longest run)", "single grid", 1, None, "#2ca02c", "D"),
+        )
+        machs = sorted({r["mach"] for r in rows})
+        fig, axes = plt.subplots(1, len(machs), figsize=(13.6, 4.6), dpi=115, constrained_layout=True)
+        table = []
+        for ax, mach in zip(np.atleast_1d(axes), machs):
+            for label, ntdown, levels, iters, color, marker in series:
+                best: dict[float, dict] = {}
+                for r in rows:
+                    if r["mach"] != mach or r["ntdown"] != ntdown or int(r["levels"]) != levels:
+                        continue
+                    if r["start"].startswith("restart from previous"):
+                        continue  # continuation check, not a schedule variant
+                    n = int(r["iterations"])
+                    if iters is not None and n != iters:
+                        continue
+                    a = float(r["alpha_deg"])
+                    if a not in best or n > int(best[a]["iterations"]):
+                        best[a] = r
+                if not best:
+                    continue
+                al = sorted(best)
+                ax.semilogy(
+                    al, [float(best[a]["dCL_pp_q4"]) for a in al], marker=marker, color=color,
+                    lw=1.3, ms=5.5, mec="black", mew=0.4, label=label,
+                )
+                for a in al:
+                    table.append(
+                        {
+                            "M∞": mach, "α (deg)": f"{a:.2f}", "schedule": label,
+                            "iterations": f'{best[a]["iterations"]} {best[a]["iteration_unit"]}',
+                            "mean C_L (2nd half)": best[a]["CL_mean_2nd_half"],
+                            "ΔC_L p-p (last quarter)": best[a]["dCL_pp_q4"],
+                        }
+                    )
+            ax.set_title(f"M∞ = {mach}", fontsize=9.8)
+            ax.set_xlabel("α (deg)")
+            ax.set_ylabel("ΔC_L peak-to-peak, last quarter of run")
+            ax.grid(True, which="both", alpha=0.25)
+        np.atleast_1d(axes)[0].legend(fontsize=6.9, loc="upper left")
+        fig.suptitle(
+            "Unmodified cod1.f on c7.inp: lift-oscillation amplitude vs multigrid schedule (input-deck changes only; one run each)",
+            fontsize=10.2,
+        )
+        table.sort(key=lambda t: (t["M∞"], float(t["α (deg)"]), t["schedule"]))
+        return fig_to_mo(fig), table
+
+    _nal_sched_fig, _nal_sched_table = render_nal_schedule_sensitivity(repo)
     _hopf_f1 = render_hopf_audit_and_branches(repo, hopf_width_ui.value)
     _hopf_f2 = render_hopf_eigenmodes_and_c7_dm(
         repo, eig_field_ui.value, float(eig_phase_ui.value)
@@ -2369,6 +2426,17 @@ def _(
                 {
                     "Audit, Branches & URANS": _hopf_f1,
                     "2D Eigenmodes & c7.inp |μ|": _hopf_f2,
+                    "cod1.f Schedule Sensitivity (Issue #5)": mo.vstack(
+                        [
+                            mo.md(
+                                "Extension result, not a Singh (2001) result. Source: "
+                                "`experiments/hopf_extension/nal_schedule/summary.csv`. Single-grid runs restart from the "
+                                "archived-schedule end state. A steady single-grid run does not establish physical-time stability."
+                            ),
+                            _nal_sched_fig,
+                            mo.ui.table(_nal_sched_table, selection=None),
+                        ]
+                    ),
                     "Lean 4 RK5 & SFD Sandbox": _lean_fig,
                     f"Lean 4 Theorems ({len(repo['lean']['declarations'])}, 0 sorry)": mo.ui.table(
                         repo["lean"]["declarations"], selection=None
@@ -3254,21 +3322,29 @@ def _(mo, repo):
                 "  --reynolds 1e7 --bl_cwk 0.25 --mg_levels 2 --mg_cycle V --bl_wake_relax 0.25 --bl_relax 0.20 --max_cycles 1500"
             ),
         },
-        "4. Multigrid Coarse-Operator Spectral Design (Why 32/16/4 3L-V Amplifies While 1L-SG & 2L-V Contract)": {
+        "4. Which Multigrid Ingredient Drives `cod1.f`'s `~10⁻³` Lift Oscillations? (Issue #5)": {
             "question": (
-                "Which component of the clean-room `32/16/4` 3-level V-cycle map drives `|μ(DM)| = 1.33–1.58 > 1` at `4.50°–4.80°` (an instability that Issue #5 shows does not move lift), and which ingredient of `cod1.f`'s own multigrid cycle drives its `~10⁻³` lift oscillations, "
-                "when `1L-SG` (`|μ| ≈ 0.935`) and `2L-V` (`|μ| ≈ 0.980`) strictly contract on the exact same `c7.inp` equilibrium?"
+                "In unmodified `cod1.f`, which ingredient of the `32/16/4` multigrid cycle (coarse-grid dissipation, `smooft` correction smoothing, "
+                "stagnation clamp, restricted eddy viscosity, sweep counts) converts coarse-grid corrections into sustained `~10⁻³` lift oscillations "
+                "that vanish on a single grid, and does `(0.725, 5.40°)` settle on a single grid?"
             ),
             "evidence": (
-                "`two_regime_c7_hopf_vs_dm.csv` (`--mode dm_multipliers`) isolates a pure coarse-level FAS amplification mechanism on `c7.inp` "
-                "under `C_wk = 1.00, C_kleb = 0.52`, and `formal/SinghHopfFormal/JamesonRK5.lean` proves local-Δτ preconditioning is non-D-stable."
+                "`experiments/hopf_extension/nal_schedule/summary.csv`: in unmodified `cod1.f`, single-grid runs (`LVMX = 1`) are steady "
+                "(`ΔC_L ≤ 5e-5`) at the three published onset angles while the archived `32/16/4` schedule gives `~10⁻³`. "
+                "`two_regime_c7_hopf_vs_dm.csv` shows the clean-room map with that schedule is linearly unstable at `4.50°–4.80°`, "
+                "but `nal_schedule/cleanroom_3lv_restart_m0725_a450.csv` shows that instability saturates with `ΔC_L ≈ 3e-6`, "
+                "so the clean-room map is not a model of `cod1.f`'s cycle."
             ),
-            "pitfall": "Always polish the base state to `‖F(W*)‖_L2 < 10⁻⁶` first: unpolished `1.6e-3` states shift coarse multipliers (`1.245` vs `1.329` at `4.50°`).",
+            "pitfall": (
+                "With `lvmx = 1`, `cod1.f` takes its sweep count from `ntdown[0]` and ignores the cycle count; restart jobs must be launched "
+                "after their parent run. A steady single-grid run does not establish physical-time stability."
+            ),
             "commands": (
-                "# Run matrix-free discrete iteration-map Arnoldi (--mode dm_multipliers) across custom V-cycle schedules & prolongation relaxation\n"
-                "OMP_NUM_THREADS=4 ./build/singh_ns --mode dm_multipliers --grid build/wp5_grids/c7_nal_321x65.x \\\n"
-                "  --out_dir build/frontier_dm_c7 --mach 0.725 --alpha 4.80 --reynolds 1e7 --bl_cwk 1.00 --bl_ckleb 0.52 \\\n"
-                "  --smooth_c1 true --mg_levels 3 --mg_cycle custom --mg_custom_sweeps 4,16,32 --mg_prolong_relax 0.50 --krylov_dim 24"
+                "# Archived schedule first, then a single-grid restart from its end state (job = tag, Mach, alpha, cycles, ntdown, LVMX, restart run)\n"
+                "OMP_NUM_THREADS=1 uv run python experiments/hopf_extension/nal_schedule/run_nal_variants.py \\\n"
+                "  '[[\"arch\",0.725,5.4,400,null,null]]'\n"
+                "OMP_NUM_THREADS=1 uv run python experiments/hopf_extension/nal_schedule/run_nal_variants.py \\\n"
+                "  '[[\"sg40k\",0.725,5.4,1,[40000],1,\"arch_M0725_a5.40\"]]'"
             ),
         },
     }
