@@ -21,7 +21,7 @@ Compiling and running the **unmodified archived Fortran solver** (`nal-code/src/
 ```text
 paper/supplement/
 ├── README.md                      # This overview, naming & provenance policy
-├── sources.md                     # SRC-* primary source registry, SHA-256 hashes, Drive IDs, archive inventory
+├── sources.md                     # SRC-* primary source registry, SHA-256 hashes, archive inventory
 ├── recovered-details.md           # RD-<AREA>-nn catalog (TS, DISS, IRS, MG, BL, GRID, BC, RUN)
 ├── manuscript-vs-published.md     # Submitted manuscript vs. published PDF, figure plate map, correspondence & RAE 2822 companion
 ├── repo-crosswalk.csv             # Machine-readable crosswalk against src/ (C++20 rebuild) & Issue #1 tags
