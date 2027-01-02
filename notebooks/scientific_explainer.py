@@ -1847,7 +1847,7 @@ def _(
                 ## 3. Causal Archival Forensics: Reconciling Clean-Room C++20 with Verbatim 1990s `cod1.f` (`WP5`)
                 Recovering J. P. Singh's original Fortran 77 solver (`cod1.f`) and $321 \times 65$ mesh (`c7.inp`) allowed **controlled causal ablations** rather than speculation:
                 - **Why does `cod1.f` have lower steady $C_L$ (`[S2]`)?** Switching from our algebraic mesh to archived `c7.inp` (`V0 → V1`) closes **~35–40%** of the gap; mutating `cod1.f`'s unzeroed `k=2` wall-ghost 4th-difference stencil (`M6`) and JST dissipation scaling (`M5, M7`) accounts for the rest—while promoting `cod1.f` from 32-bit `REAL*4` to 64-bit `REAL*8` (`M1`) changes $C_L$ by nearly zero!
-                - **Why did `cod1.f` show `~10⁻³` oscillations along a rising polar (`[S1]`)?** `cod1.f` pairs **`C_kleb = 0.52` with `C_wk = 1.00`**, custom wake smoothing/cap, unscaled `cfl = 1.20` IRS, and `32/16/4` 3-level V-cycles (whose discrete iteration-map amplification is quantified in Section 4 below).
+                - **Why did `cod1.f` show `~10⁻³` oscillations along a rising polar (`[S1]`)?** `cod1.f` pairs **`C_kleb = 0.52` with `C_wk = 1.00`**, custom wake smoothing/cap, unscaled `cfl = 1.20` IRS, and `32/16/4` 3-level V-cycles. (Section 4 below quantifies the clean-room `3L-V` iteration-map multiplier; per Issue #5 that multiplier does not reproduce `cod1.f`'s lift oscillations, while single-grid `cod1.f` runs are steady at the published onset angles.)
                 """
             ),
             mo.hstack([wp5_case_ui, nal_surface_case_ui], widths="equal", gap=1.0),
@@ -2174,7 +2174,7 @@ def _(
         ax.axhline(1.0, color="black", ls="--", lw=1.2, label="Unit-circle stability threshold |μ|=1")
         ax.set_xlabel("Angle of Attack α (deg)")
         ax.set_ylabel("Leading Pseudo-Time Map Multiplier |μ(DM)|")
-        ax.set_title("(c) c7.inp Pseudo-Time Multipliers: 32/16/4 3L-V Amplification", fontsize=9.8)
+        ax.set_title("(c) c7.inp Clean-Room Pseudo-Time Multipliers (3L-V 32/16/4)", fontsize=9.8)
         ax.legend(fontsize=6.7, loc="upper left")
 
         return fig_to_mo(fig)
@@ -2343,7 +2343,7 @@ def _(
                 **Four scientific advances from the audited extension:**
                 1. **Physical instability verified—with an inner-convergence lesson (`C1/C2`):** Under-converged `10`-cycle dual-time BDF2 trajectories under-predict $(\sigma, \omega)$ by `35–40%`. With converged `4L-W × 40` inner cycles, post-onset modes at `4.68°` (Branch B) and `4.80°` (Branch C) match equilibrium-seeded time-accurate BDF2 URANS linear growth rates and frequencies to `< 1%`.
                 2. **Coexisting steady branches & sub-cell shock locking:** Steady solutions of algebraic Baldwin–Lomax + JST are **non-unique** across `4.62°–4.78°` on `321×65` (and at `4.46°` on `641×129`), separated by `0.30–0.51` grid cells in shock location $x_s/c$; consequently no single grid-independent 4-digit $\alpha_c$ exists, and unconverged multi-Mach/multi-airfoil Stage 2.4/3 sweeps were responsibly retired.
-                3. **Dynamic $\mu_t$ feedback & `c7.inp` multigrid amplification:** Freezing $\delta\mu_t = 0$ leaves a real ($\omega = 0, \sigma \approx +1.03$) shock-foot divergence, while on `c7.inp` (`C_wk=1.00, C_kleb=0.52`), `1L-SG` and `2L-V` contract ($|\mu| < 1$) whereas `cod1.f`'s `32/16/4` `3L-V` map amplifies ($|\mu| = 1.33\text{–}1.58$) at `4.50°–4.80°`.
+                3. **Dynamic $\mu_t$ feedback & `c7.inp` multigrid amplification:** Freezing $\delta\mu_t = 0$ leaves a real ($\omega = 0, \sigma \approx +1.03$) shock-foot divergence, while on `c7.inp` (`C_wk=1.00, C_kleb=0.52`), `1L-SG` and `2L-V` contract ($|\mu| < 1$) whereas the clean-room map run with `cod1.f`'s `32/16/4` `3L-V` schedule amplifies ($|\mu| = 1.33\text{–}1.58$) at `4.50°–4.80°` and contracts at `5.00°` and `5.40°`. Issue #5 follow-up: this instability saturates with $\Delta C_L \approx 3\times 10^{-6}$, so it does not explain `cod1.f`'s `~10⁻³` lift oscillations.
                 4. **Zero-`sorry` Lean 4 formal companion (`formal/`):** Machine-checks exact RK5 imaginary-axis stability ($|y| \le 4$), a constructive $2\times 2$ Hurwitz-stable Jacobian destabilized by diagonal local pseudo-time stepping, SFD Routh–Hurwitz stabilization & real-mode impossibility, and conditional rational Bauer–Fike certificates.
                 """
             ),
@@ -3256,7 +3256,7 @@ def _(mo, repo):
         },
         "4. Multigrid Coarse-Operator Spectral Design (Why 32/16/4 3L-V Amplifies While 1L-SG & 2L-V Contract)": {
             "question": (
-                "Which component of `cod1.f`'s `32/16/4` 3-level V-cycle transfer operator drives `|μ(DM)| = 1.33–1.58 > 1` at `4.50°–4.80°` "
+                "Which component of the clean-room `32/16/4` 3-level V-cycle map drives `|μ(DM)| = 1.33–1.58 > 1` at `4.50°–4.80°` (an instability that Issue #5 shows does not move lift), and which ingredient of `cod1.f`'s own multigrid cycle drives its `~10⁻³` lift oscillations, "
                 "when `1L-SG` (`|μ| ≈ 0.935`) and `2L-V` (`|μ| ≈ 0.980`) strictly contract on the exact same `c7.inp` equilibrium?"
             ),
             "evidence": (
