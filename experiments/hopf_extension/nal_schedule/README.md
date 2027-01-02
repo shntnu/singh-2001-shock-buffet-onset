@@ -6,6 +6,11 @@ Extension data, **not a Singh (2001) result**. The unmodified archival solver (`
 - `summarize.py` — rebuilds `summary.csv` from those run directories.
 - `summary.csv` — one row per run: mean `C_L` and peak-to-peak `ΔC_L` over the second half and over quarters 2–4 of the history.
 
+## Usage notes
+
+- **Single grid (`lvmx = 1`):** `cod1.f` makes one solver call and takes the RK5 sweep count from `ntdown[0]` (format `I5`, at most `99999`); the `cycles` slot is ignored. Use e.g. `["sg_rst", 0.725, 4.8, 1, [6000], 1, "arch_M0725_a4.80"]`. Leaving `ntdown` as `null` runs only the template's `32` sweeps.
+- **Restarts:** jobs in one invocation run concurrently (4 workers), so a job with a `restart_run` must be submitted in a later invocation than its parent run.
+
 Each configuration was run once; `cod1.f` is deterministic for identical input (the `32/16/4` rows reproduce `experiments/nal_reference/summary.csv` to all printed digits). See Issue #5 for the findings and their limits.
 
 ## Clean-room cross-check (`[M3]`)
